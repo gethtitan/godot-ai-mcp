@@ -120,10 +120,17 @@ func run_tests(params: Dictionary) -> Dictionary:
 		_annotate_edited_scene(no_suites)
 		return {"data": no_suites}
 
+	# A suite waiting for an isolated game process can service the same
+	# exclusive run, sharing its deadline and transport packet counter.
+	var checkpoint := Callable()
+	if live:
+		checkpoint = func() -> String:
+			return McpConnection.exclusive_run_checkpoint(service_cb, deadline_ticks_ms, run_state)
 	var ctx := {
 		"undo_redo": _undo_redo,
 		"log_buffer": _log_buffer,
 		"dispatcher": _dispatcher,
+		"test_run_checkpoint": checkpoint,
 	}
 
 	var run: Dictionary = _runner.run_suites_serviced(

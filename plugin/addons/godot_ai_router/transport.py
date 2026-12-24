@@ -1,0 +1,145 @@
+"""Line-delimited MCP stdio. Multiplex calls so separate worktrees can run concurrently."""
+
+import asyncio
+import itertools
+import json
+import sys
+import threading
+
+from workspaces import RoutingError
+
+
+def emit(message):
+    sys.stdout.buffer.write(json.dumps(message, ensure_ascii=False).encode() + b"\n")
+    sys.stdout.buffer.flush()
+
+
+class Attach:
+    def __init__(self, command):
+        self.command = command
+        self.ids = itertools.count(1)
+        self.pending = {}
+
+    async def start(self):
+        self.proc = await asyncio.create_subprocess_exec(
+            *self.command,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            limit=128 * 1024 * 1024,
+        )
+        self.reader = asyncio.create_task(self.read())
+
+    async def read(self):
+        try:
+            async for line in self.proc.stdout:
+                msg = json.loads(line)
+                if "method" in msg:
+                    if "id" in msg:
+                        self.send(
+                            {"id": msg["id"], "error": {"code": -32601, "message": "Unsupported"}}
+                        )
+                    elif msg["method"] in (
+                        "notifications/progress",
+                        "notifications/tools/list_changed",
+                    ):
+                        emit(msg)
+                    continue
+                future = self.pending.get(msg.get("id"))
+                if future and not future.done():
+                    future.set_result(msg)
+        finally:
+            for future in self.pending.values():
+                if not future.done():
+                    future.set_exception(
+                        RoutingError("Godot AI attach disconnected. Reconnect MCP.")
+                    )
+
+    def send(self, msg):
+        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", **msg}).encode() + b"\n")
+
+    async def request(self, method, params, timeout=330):
+        if self.reader.done():
+            raise RoutingError("Godot AI attach exited. Reconnect MCP.")
+        key = next(self.ids)
+        future = self.pending[key] = asyncio.get_running_loop().create_future()
+        try:
+            self.send({"id": key, "method": method, "params": params})
+            msg = await asyncio.wait_for(future, timeout)
+            if "error" in msg:
+                raise RoutingError(str(msg["error"]))
+            return msg["result"]
+        except (TimeoutError, asyncio.CancelledError):
+            self.send({"method": "notifications/cancelled", "params": {"requestId": key}})
+            raise
+        finally:
+            del self.pending[key]
+
+    async def call(self, name, args, meta=None):
+        params = {"name": name, "arguments": args}
+        if meta and "progressToken" in meta:
+            params["_meta"] = {"progressToken": meta["progressToken"]}
+        return await self.request("tools/call", params, 12 if name == "session_manage" else 330)
+
+    async def close(self):
+        self.proc.stdin.close()
+        try:
+            await asyncio.wait_for(self.proc.wait(), 5)
+        except TimeoutError:
+            self.proc.terminate()
+            await self.proc.wait()
+        await self.reader
+
+
+async def serve(handler):
+    loop = asyncio.get_running_loop()
+    incoming = asyncio.Queue()
+    tasks = {}
+
+    def read_input():
+        for line in sys.stdin.buffer:
+            loop.call_soon_threadsafe(incoming.put_nowait, line)
+        loop.call_soon_threadsafe(incoming.put_nowait, None)
+
+    async def reply(key, method, params):
+        try:
+            result = await handler(method, params)
+            emit({"jsonrpc": "2.0", "id": key, "result": result})
+        except Exception as exc:
+            emit(
+                {
+                    "jsonrpc": "2.0",
+                    "id": key,
+                    "error": {
+                        "code": -32601 if isinstance(exc, NotImplementedError) else -32603,
+                        "message": str(exc) or type(exc).__name__,
+                    },
+                }
+            )
+        finally:
+            tasks.pop(key, None)
+
+    threading.Thread(target=read_input, daemon=True).start()
+    while (line := await incoming.get()) is not None:
+        try:
+            msg = json.loads(line)
+            method, params = msg["method"], msg.get("params") or {}
+        except (ValueError, KeyError, TypeError):
+            emit(
+                {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32700, "message": "Invalid request"},
+                }
+            )
+            continue
+        if method == "notifications/cancelled":
+            task = tasks.get(params.get("requestId"))
+            if task:
+                task.cancel()
+        elif "id" in msg:
+            key = msg["id"]
+            tasks[key] = asyncio.create_task(reply(key, method, params))
+    pending = list(tasks.values())
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)
