@@ -1,3 +1,15 @@
+# Godot AI 增强版维护指南
+
+本仓库是 `hi-godot/godot-ai` 的 Fork。增强版将 Godot AI 和 Codex 工作树 Router 放在 `plugin/addons/` 下的两个平级目录中。以下约定优先于下方上游指南中的同类说明。
+
+- **开发**从默认分支 `enhanced` 切出 `feat/*` 或 `fix/*`，合并目标为 `origin/enhanced`。保留 `main` 同步上游。升级时先同步 `upstream/main`，再按[开发方案](docs/router/01-增强版开发方案.md)选定上游版本，在功能分支验证后合入增强版。
+- **通过 Router 操作编辑器**时，按 [Router 使用指南](docs/router/02-Router功能与使用.md)每线程绑定一次工作树，核对分支和就绪状态，省略 `session_id`，结束时释放。`workspace_bind(workspace="main")` 中的 `main` 指主工作树。下文手动指定会话的规则仅适用于直连后端。
+- **修改路由或合并上游后**，运行 `python -B -m unittest discover -s tests/router`，再用真实编辑器验证动态槽位发现、双工作树隔离、会话缓存与后台刷新、最后释放时只关闭托管编辑器。保留 `test_run_checkpoint`，用长测试验证连接持续到结果返回。
+- **修改安装、更新或客户端配置时**，保持官方在线更新关闭。配套安装 Router 时，由 `godot_ai_router/install.py` 合并项目级 Codex 配置，保留其他 MCP 服务及用户级配置。验证重复安装无变化。
+- **发布**按[安装与升级指南](docs/router/INSTALL.md)用 `script/custom-release.py` 打包。确认 ZIP 同时包含 `addons/godot_ai/`、`addons/godot_ai_router/` 和 Router 的 `.gdignore`，在空白项目解压后验证绑定与释放。
+
+---
+
 # AGENTS.md - Godot AI
 
 This guide is for any AI assistant working in this repository. Keep Claude-specific files such as `.claude/CLAUDE.md` and `.claude/skills/*` as thin pointers to this shared guidance.
