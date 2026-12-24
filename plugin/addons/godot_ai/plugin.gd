@@ -319,11 +319,12 @@ func _continue_enter_tree_after_update_barrier() -> void:
 	_client_jobs.action_completed.connect(_on_client_action_completed)
 	_client_jobs.action_timed_out.connect(_on_client_action_timed_out)
 	add_child(_client_jobs)
-	_update_manager = UpdateManager.new()
-	_update_manager.update_check_completed.connect(_on_update_check_completed)
-	_update_manager.install_state_changed.connect(_on_update_install_state_changed)
-	_update_manager.activation_requested.connect(_on_update_activation_requested)
-	add_child(_update_manager)
+	if _upstream_updates_enabled():
+		_update_manager = UpdateManager.new()
+		_update_manager.update_check_completed.connect(_on_update_check_completed)
+		_update_manager.install_state_changed.connect(_on_update_install_state_changed)
+		_update_manager.activation_requested.connect(_on_update_activation_requested)
+		add_child(_update_manager)
 
 	_lifecycle.snapshot_changed.connect(_on_lifecycle_snapshot_changed)
 	_lifecycle.transport_ready.connect(_on_lifecycle_transport_ready)
@@ -1153,7 +1154,14 @@ func _on_dock_settings_apply_requested(changes: Dictionary, reload: bool) -> voi
 		_on_dock_plugin_reload_requested("endpoint_settings")
 
 
+## Enhanced releases are upgraded as a pair with the project router.
+func _upstream_updates_enabled() -> bool:
+	return false
+
+
 func _on_dock_update_requested() -> void:
+	if not _upstream_updates_enabled():
+		return
 	if _update_manager != null and _update_manager.has_install_candidate():
 		var to_version: String = _update_manager.candidate_version()
 		_update_manager.start_install(_preflight_update())
@@ -1416,7 +1424,8 @@ func _release_normal_startup() -> void:
 	_normal_start_released = true
 	_client_jobs.set_client_health_blocked(_client_health_is_blocked())
 	_client_jobs.activate()
-	_update_manager.check_for_updates.call_deferred()
+	if _update_manager != null:
+		_update_manager.check_for_updates.call_deferred()
 	_start_server()
 	_startup_trace_phase("server_start")
 	_log_buffer.log("plugin loaded")

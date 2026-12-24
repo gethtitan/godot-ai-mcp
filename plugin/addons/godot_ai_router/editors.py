@@ -3,13 +3,36 @@
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
 
 from workspaces import RoutingError
 
-DEFAULT_GODOT = r"E:\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64.exe"
+
+def editor_binary():
+    override = os.environ.get("GODOT_AI_EDITOR")
+    candidates = []
+    if override:
+        candidates.append(Path(override))
+    else:
+        for name in ("godot4", "godot"):
+            found = shutil.which(name)
+            if found:
+                candidates.append(Path(found))
+        if os.name == "nt":
+            program_files = Path(os.environ.get("ProgramFiles", "C:/Program Files"))
+            for folder in (program_files / "Godot", Path(Path(__file__).resolve().anchor)):
+                candidates.extend(sorted(folder.glob("Godot_v4.*-stable_win64.exe"), reverse=True))
+    for binary in candidates:
+        if binary.is_dir():
+            binary = binary / binary.name
+        if (binary.is_absolute() and binary.is_file()
+                and not binary.stem.lower().endswith("_console")
+                and (os.name != "nt" or binary.suffix.lower() == ".exe")):
+            return binary.resolve()
+    raise RoutingError("Set GODOT_AI_EDITOR to the absolute Godot editor path (not console).")
 
 
 def select_session(sessions, root):
@@ -99,11 +122,7 @@ class Editor:
         return None
 
     def launch(self):
-        binary = Path(os.environ.get("GODOT_AI_EDITOR", DEFAULT_GODOT))
-        if not binary.is_file() or binary.stem.endswith("_console"):
-            raise RoutingError(
-                f"Set GODOT_AI_EDITOR to the Godot 4.8 executable (not console wrapper): {binary}"
-            )
+        binary = editor_binary()
         # Start the editor itself so the tracked PID is the plugin's editor_pid.
         with self.log.open("wb") as output:
             proc = subprocess.Popen(

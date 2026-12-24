@@ -1,6 +1,6 @@
 # Godot AI Router 功能与使用
 
-本文对应增强分支首次迁移，配套 Godot 4.8 和 Godot AI 4.6.2。先读 [安装说明](../../plugin/addons/godot_ai_router/README.md)。后续计划见 [增强版开发方案](01-增强版开发方案.md)。
+本文对应增强分支第二阶段，配套 Godot 4.8 和 Godot AI 4.6.2。先读 [安装说明](INSTALL.md)。后续计划见 [增强版开发方案](01-增强版开发方案.md)。
 
 ## 一次调用如何找到编辑器
 
@@ -48,7 +48,7 @@ workspace_release()
 ## 工作树和线程隔离
 
 - 按 Codex 请求的线程 ID 查找绑定。缺少或冲突时拒绝项目操作。不要用父线程 ID、上一次绑定或全局活动编辑器代替。线程 ID 只用于分流。
-- 当前按路径约定定位槽位。例子为 `D:\Projects\demo-slots\slot-01`。槽位编号为至少两位数字，没有固定数量上限。新增标准路径的槽位在认领后可按名称绑定。尚未实现按 Git 列表自动发现任意位置的工作树。
+- 默认按路径约定筛选已登记槽位。例子为 `D:\Projects\demo-slots\slot-01`。槽位编号为至少两位数字，没有固定数量上限。新增标准路径的槽位在认领后可按名称绑定。绑定时按 Git 登记信息发现工作树，可显式配置容器和历史路径。
 - 校验项目文件、Git 根目录、公共目录和分支。处于 detached HEAD 的空闲槽位不能绑定。每次转发复核工作树指针、HEAD 和最近一次 checkout，未变化时复用已验证路径。归还后即使再次使用同名分支，旧绑定也失效。
 - 同一工作树的操作串行，不同工作树可以并行。按项目绝对路径唯一匹配会话，出现重复匹配时停止转发。
 - 调用方省略 `session_id`。Router 隐藏全局 `session_activate`，阻止直接退出编辑器。代理范围是 MCP 工具，未代理资源和提示模板。当前保留上游工具的原始返回结果。
@@ -117,7 +117,7 @@ python -B addons/godot_ai_router/recover.py --release "<线程ID>" --branch "<�
 | [recover.py](../../plugin/addons/godot_ai_router/recover.py) | 异常绑定恢复 |
 | [test_router.py](../../tests/router/test_router.py) | 路由回归测试 |
 
-在增强版源码仓库根目录执行以下检查。基线有 24 项 Router 单测。修改插件或启动流程时，还要验证真实编辑器冷启动、双槽位隔离、长测试保活、闲置恢复及最后释放。
+在增强版源码仓库根目录执行以下检查。首版基线有 24 项 Router 单测。修改插件或启动流程时，还要验证真实编辑器冷启动、双槽位隔离、长测试保活、闲置恢复及最后释放。
 
 ```powershell
 python -B -m unittest discover -s tests/router

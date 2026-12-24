@@ -630,8 +630,16 @@ static func suggest_free_port(start: int, span: int = 2048, occupancy: Dictionar
 
 # --- Client operations (string id) ---------------------------------------
 
+## The sibling router owns the project Codex entry. Never modify user TOML in this mode.
+static func _router_owns_client(id: String) -> bool:
+	return id == "codex" and FileAccess.file_exists("res://addons/godot_ai_router/router.py")
+
+
 static func client_ids() -> PackedStringArray:
-	return ClientRegistry.ids()
+	var ids := ClientRegistry.ids().duplicate()
+	if _router_owns_client("codex"):
+		ids.erase("codex")
+	return ids
 
 
 static func has_client(id: String) -> bool:
@@ -648,6 +656,8 @@ static func client_display_name(id: String) -> String:
 ## Empty defaults to the live server URL — appropriate for MCP-tool callers
 ## that always run on main.
 static func configure(id: String, url: String = "", launch_context: Dictionary = {}, enroll_repair: bool = true) -> Dictionary:
+	if _router_owns_client(id):
+		return {"status": "error", "message": "Codex uses the project router. Run addons/godot_ai_router/install.py."}
 	if ClientRegistry.stale_session_detected():
 		return {"status": "error", "message": ClientRegistry.RESTART_TO_FINISH_UPDATE}
 	var client := ClientRegistry.get_by_id(id)
@@ -727,6 +737,8 @@ static func repair_attempt_key(id: String, context: Dictionary, launch: Dictiona
 
 
 static func repair(id: String, context: Dictionary, cancelled: Callable = Callable()) -> Dictionary:
+	if _router_owns_client(id):
+		return {"status": "skipped", "message": "Codex uses the project router. Run addons/godot_ai_router/install.py."}
 	var client := ClientRegistry.get_by_id(id)
 	if client == null or ClientRegistry.stale_session_detected():
 		return {"status": "skipped", "message": "Automatic repair unavailable; use Configure."}
@@ -1037,6 +1049,8 @@ static func _client_status_sweep_entry(
 ## `configure()` above for why. The url is only used to format the
 ## verify-after-write diagnostic message; the remove itself doesn't need it.
 static func remove(id: String, url: String = "", launch_context: Dictionary = {}) -> Dictionary:
+	if _router_owns_client(id):
+		return {"status": "error", "message": "Codex uses the project router. Run addons/godot_ai_router/install.py."}
 	if ClientRegistry.stale_session_detected():
 		return {"status": "error", "message": ClientRegistry.RESTART_TO_FINISH_UPDATE}
 	var client := ClientRegistry.get_by_id(id)

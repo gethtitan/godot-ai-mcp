@@ -1,3 +1,24 @@
+# Godot AI 增强版 · Codex 工作树路由
+
+本仓库的 `enhanced` 分支在官方插件旁增加了 [Godot AI Router](../plugin/addons/godot_ai_router/README.md)。每个 Codex 线程绑定自己的 Git 工作树，多个 Agent 可并行操作不同的 Godot 编辑器，共用一个 MCP 后端。
+
+- **自动找槽位**。按 Git 登记信息识别 `slot-01` 等槽位，支持增加槽位和自定义路径。只有主工作树时用 `main`。
+- **按需启动和释放**。复用已有编辑器，缺失时启动无头编辑器。最后一个绑定释放后关闭托管编辑器，保留用户打开的窗口。
+- **减少重复查询**。缓存托管会话，后台刷新，闲置后暂停。长测试等待独立游戏进程时仍可维持 MCP 连接。
+- **项目独立配置**。安装脚本管理项目级 Codex 配置。增强版关闭官方在线更新，配套安装两个目录后不会自动改写 Codex 用户配置。
+
+[安装与升级](router/INSTALL.md) · [Router 使用和排障](router/02-Router功能与使用.md) · [开发方案](router/01-增强版开发方案.md) · [Godot 4.8 撤销问题 #1](https://github.com/gethtitan/godot-ai-mcp/issues/1)
+
+```text
+workspace_bind(workspace="main")
+editor_manage(op="state")
+workspace_release()
+```
+
+以下为上游说明。使用增强版时请按上方指南操作，跳过官方安装与更新步骤。
+
+---
+
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="hero.png">

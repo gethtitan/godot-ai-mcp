@@ -1073,6 +1073,14 @@ func test_deferred_clients_settle_on_remove_and_on_a_status_read() -> void:
 	_free_post_update_banner_fixture(fixture)
 
 
+func test_enhanced_build_skips_public_update_discovery() -> void:
+	var plugin := Plugin.new()
+	assert_false(plugin._upstream_updates_enabled(), "No public updater in enhanced builds")
+	plugin._on_dock_update_requested()
+	assert_true(plugin._update_manager == null, "Manual request cannot initialize the updater")
+	plugin.free()
+
+
 func test_post_update_banner_never_withdraws_a_newer_update_offer() -> void:
 	var fixture := _post_update_banner_fixture([])
 	var plugin = fixture.plugin

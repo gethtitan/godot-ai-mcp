@@ -7,6 +7,7 @@ import re
 import sqlite3
 import subprocess
 import time
+import tomllib
 from contextlib import asynccontextmanager, closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -81,6 +82,9 @@ class Pool:
         self.main = self.common.parent
         self.state = self.common / "godot-ai-router"
         self._verified = {}
+        self._slots = {}
+        self._stamp = None
+        self.config = self.main / ".codex/godot-ai-router.toml"
         self.state.mkdir(exist_ok=True)
         with self.database() as db:
             db.execute(
@@ -93,12 +97,82 @@ class Pool:
         with closing(sqlite3.connect(self.state / "leases.db", timeout=5)) as db, db:
             yield db
 
+    def _pool_stamp(self):
+        def stat(path):
+            try:
+                s = path.stat()
+                return s.st_ino, s.st_mtime_ns, s.st_size
+            except FileNotFoundError:
+                return None
+
+        return stat(self.common / "worktrees"), stat(self.config)
+
+    def discover(self):
+        stamp = self._pool_stamp()
+        try:
+            settings = tomllib.loads(self.config.read_text("utf-8-sig"))
+        except FileNotFoundError:
+            settings = {}
+        except ValueError as exc:
+            raise RoutingError(f"Invalid {self.config}: {exc}") from exc
+        roots = settings.get("containers", [str(self.main.parent / (self.main.name + "-slots"))])
+        aliases = settings.get("slots", {})
+        if not isinstance(roots, list) or not isinstance(aliases, dict):
+            raise RoutingError("Expected containers array and slots table")
+
+        def absolute(value):
+            if not isinstance(value, str) or not value:
+                raise RoutingError("Expected a non-empty path relative to the main worktree")
+            return (self.main / value).resolve()
+
+        containers = {absolute(v) for v in roots}
+        mapping = {}
+        for key, path in aliases.items():
+            if not re.fullmatch(r"slot-[0-9]{2,}", key):
+                raise RoutingError(f"Invalid slot alias: {key}")
+            target = absolute(path)
+            if target in mapping or target == self.main:
+                raise RoutingError("Duplicate slot path or alias for main")
+            mapping[target] = key
+        entries = git(self.main, "worktree", "list", "--porcelain", "-z")
+        slots = {}
+        for record in entries.split("\0\0"):
+            fields = record.split("\0")
+            if not fields[0].startswith("worktree ") or any(
+                f == "bare" or f.startswith("prunable") for f in fields
+            ):
+                continue
+            path = Path(fields[0][9:])
+            if path == self.main or path.resolve() != path:
+                continue
+            name = mapping.get(path)
+            if name is None and path.parent in containers:
+                name = path.name
+            if not name or not re.fullmatch(r"slot-[0-9]{2,}", name):
+                continue
+            if name in slots:
+                raise RoutingError(f"Ambiguous worktree: {name}")
+            slots[name] = path
+        self._verified.clear()
+        self._slots = slots
+        self._stamp = stamp
+
+    @staticmethod
+    def validate_name(name):
+        if name != "main" and (
+            not isinstance(name, str) or not re.fullmatch(r"slot-[0-9]{2,}", name)
+        ):
+            raise RoutingError("Expected main or slot-NN")
+
     def path(self, name):
         if name == "main":
             return self.main
-        if not isinstance(name, str) or not re.fullmatch(r"slot-[0-9]{2,}", name):
-            raise RoutingError("Expected main or slot-NN")
-        return self.main.parent / (self.main.name + "-slots") / name
+        self.validate_name(name)
+        if name not in self._slots or self._stamp != self._pool_stamp():
+            self.discover()
+        if name not in self._slots:
+            raise RoutingError(f"Unregistered workspace: {name}. Check the worktree pool.")
+        return self._slots[name]
 
     def current(self, name):
         path = self.path(name)
@@ -107,8 +181,12 @@ class Pool:
         cached = self._verified.get(name)
         if cached:
             directory, layout, lease = cached
+            try:
+                same_layout = git_layout(path, self.common, directory) == layout
+            except FileNotFoundError:
+                same_layout = False
             if (
-                git_layout(path, self.common, directory) == layout
+                same_layout
                 and (directory / "HEAD").read_bytes().strip()
                 == b"ref: refs/heads/" + lease.branch.encode()
                 and checkout_stamp(directory) == lease.checkout
@@ -131,7 +209,13 @@ class Pool:
         if branch == "HEAD":
             raise RoutingError(f"{name} is detached. Claim the slot on a task branch first.")
         directory = Path(git_dir)
-        lease = Lease(name, branch, checkout_stamp(directory))
+        stamp = checkout_stamp(directory)
+        if name != "main":
+            registered = (directory / "gitdir").read_text(encoding="utf8").strip()
+            if (directory / registered).resolve() != path / ".git":
+                raise RoutingError("Worktree registration changed. Bind again.")
+            stamp = str(path) + ":" + stamp
+        lease = Lease(name, branch, stamp)
         self._verified[name] = (directory, git_layout(path, self.common, directory), lease)
         return lease
 
@@ -174,7 +258,7 @@ class Pool:
     async def lock(self, name):
         # Per-worktree OS lock, released automatically on process exit. Never hold
         # the shared leases database transaction while waiting on an editor.
-        self.path(name)
+        self.validate_name(name)
         with (self.state / (name + ".lock")).open("a+b") as f:
             end = time.monotonic() + 30
             while True:

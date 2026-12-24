@@ -149,6 +149,8 @@ class Router:
             if self.pool.lookup(thread) != binding:
                 raise RoutingError("Binding changed while waiting. Check workspace_status.")
             try:
+                if name == "workspace_bind" and target != "main":
+                    self.pool.discover()
                 lease = self.pool.current(target)
             except RoutingError:
                 self.cache.discard(target)

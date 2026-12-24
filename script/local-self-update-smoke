@@ -844,6 +844,16 @@ def patch_fixture_plugin(
         # Update flow lives on McpUpdateManager; the dock keeps only
         # the visible banner UI.
         patch_local_update_banner(addon_dir / "utils" / "update_manager.gd", next_version)
+        # The enhanced distribution disables self-updates. Exercise the upstream
+        # lifecycle only on the isolated copy with the local fixture manager.
+        plugin = addon_dir / "plugin.gd"
+        source = plugin.read_text(encoding="utf-8")
+        gate = "func _upstream_updates_enabled() -> bool:"
+        if gate in source:
+            plugin.write_text(
+                replace_function(source, gate, gate + "\n\treturn true\n"),
+                encoding="utf-8",
+            )
 
 
 def patch_client_migration_fixture(path: Path, *, skip_prewarm: bool = True) -> None:

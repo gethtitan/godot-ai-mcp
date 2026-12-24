@@ -94,6 +94,9 @@ class RoutingTests(unittest.IsolatedAsyncioTestCase):
             self.pool = Pool(common.parent)
         self.generation = "claim1"
         self.pool.current = lambda name: Lease(name, "feature", self.generation)
+        self.pool._slots = {n: common.parent.parent / n for n in ("slot-01", "slot-02")}
+        self.pool._stamp = self.pool._pool_stamp()
+        self.pool.discover = Mock()
         self.a = self.pool.path("slot-01")
         self.b = self.pool.path("slot-02")
         self.sessions = [session(self.a), dict(session(self.b, "S2", 456), is_active=True)]

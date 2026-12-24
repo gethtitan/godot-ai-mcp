@@ -1,0 +1,174 @@
+"""Install the project-only Codex entry from the unpacked enhanced distribution."""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import tomllib
+from pathlib import Path
+
+from editors import editor_binary
+from workspaces import RoutingError, git
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+HEADER = "[mcp_servers.godot-ai]"
+
+
+def ports():
+    # Read only the two integer fields, never evaluate EditorSettings as code.
+    if os.name == "nt" and os.environ.get("APPDATA"):
+        settings = Path(os.environ["APPDATA"]) / "Godot/editor_settings-4.8.tres"
+        if settings.is_file():
+            data = settings.read_text(encoding="utf-8-sig")
+            block = re.search(r"(?ms)^godot_ai/v4_endpoint_ports\s*=\s*\{([^}]*)\}", data)
+            if block:
+                found = dict(re.findall(r'"(http_port|ws_port)"\s*:\s*(\d+)', block[1]))
+                if len(found) == 2:
+                    return int(found["http_port"]), int(found["ws_port"])
+    return 8642, 9500
+
+
+def template(http, ws):
+    if http == ws or not all(1024 <= port <= 65535 for port in (http, ws)):
+        raise ValueError("Select two distinct TCP ports in 1024..65535.")
+    cfg = tomllib.loads((HERE.parent / "godot_ai/plugin.cfg").read_text(encoding="utf8"))["plugin"]
+    text = (HERE / "config.example.toml").read_text(encoding="utf8")
+    for key, value in (
+        ("--port", http), ("--ws-port", ws), ("--exclude-newer", cfg["dependency_cutoff"]),
+        ("--python", cfg["python_request"]), ("--from", "godot-ai==" + cfg["version"]),
+    ):
+        text, n = re.subn(r'("' + key + r'",\s*")[^"]+"', lambda m: m[1] + str(value) + '"', text)
+        if n != 1:
+            raise ValueError("Invalid config template: " + key)
+    return text
+
+
+def merge(text, section):
+    """Only edit a simple explicit server table. Verify all other TOML data survives."""
+    parsed = tomllib.loads(text)
+    servers = parsed.setdefault("mcp_servers", {})
+    if not isinstance(servers, dict):
+        raise ValueError("Expected a table of MCP servers")
+    old = servers.get("godot-ai")
+    new = tomllib.loads(section)["mcp_servers"]["godot-ai"]
+    if old == new:
+        return text
+    if old is None:
+        result = text + ("\n\n" if text else "") + section
+    else:
+        start = re.search(r"(?m)^[ \t]*\[mcp_servers\.godot-ai\][ \t]*(?:#.*)?$", text)
+        if not start or not isinstance(old, dict):
+            raise ValueError("Use an explicit " + HEADER + " table before migrating.")
+        tail = text[start.end():]
+        boundary = re.search(r"(?m)^[ \t]*\[\[?[^\n]+\][ \t]*(?:#.*)?$", tail)
+        end = start.end() + boundary.start() if boundary else len(text)
+        # Preserve custom timeouts, env, and other independent options.
+        managed = {"command", "args", "url", "bearer_token_env_var", "http_headers",
+                   "env_http_headers"}
+        old_block = text[start.end():end]
+        lines = old_block.splitlines(keepends=True)
+        keep = []
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            i += 1
+            if not line.strip() or line.lstrip().startswith("#"):
+                keep.append(line)
+                continue
+            while True:
+                try:
+                    keys = tomllib.loads(line)
+                    break
+                except tomllib.TOMLDecodeError:
+                    if i >= len(lines):
+                        raise ValueError("Cannot safely split existing server options.") from None
+                    line += lines[i]
+                    i += 1
+            if not managed.intersection(keys):
+                keep.append(line)
+        for key in old.keys() - managed:
+            new[key] = old[key]
+            section = re.sub(r"(?m)^" + re.escape(key) + r"\s*=.*\n", "", section)
+        if old == new:
+            return text
+        result = text[:start.start()] + section.rstrip() + "".join(keep) + "\n" + text[end:]
+    servers["godot-ai"] = new
+    if tomllib.loads(result) != parsed:
+        raise ValueError("Unsupported table layout; no files changed.")
+    return result
+
+
+def install(root, section, replace=False, dry_run=False):
+    path = root / ".codex/config.toml"
+    if (path.is_symlink() or path.resolve() != path or
+            (path.parent.exists() and path.parent.resolve() != path.parent)):
+        raise ValueError("Refusing to edit a redirected Codex configuration.")
+    original = path.read_bytes() if path.exists() else b""
+    old = original.decode("utf-8-sig").replace("\r\n", "\n")
+    new = merge(old, section)
+    if old == new:
+        print("Already configured.")
+        return
+    existing = "godot-ai" in tomllib.loads(old).get("mcp_servers", {})
+    # Do not log old command arguments or credentials.
+    print("Replace" if existing else "Add", HEADER, "in", path)
+    if existing:
+        previous = tomllib.loads(old)["mcp_servers"]["godot-ai"]
+        desired = tomllib.loads(new)["mcp_servers"]["godot-ai"]
+        print("Changed keys:", sorted(k for k in previous.keys() | desired.keys()
+                                    if previous.get(k) != desired.get(k)))
+    print(section)
+    if dry_run:
+        return
+    if existing and not replace:
+        raise ValueError("Review the proposed entry. Re-run with --replace to migrate.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        common = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+        backups = common / "godot-ai-router/backups"
+        backups.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=backups, suffix=".toml", delete=False) as backup:
+            backup.write(original)
+            print("Backup:", backup.name)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+        out.write(new.replace("\n", "\r\n" if b"\r\n" in original else "\n").encode("utf8"))
+    temp = Path(out.name)
+    try:
+        if (path.read_bytes() if path.exists() else b"") != original:
+            raise ValueError("Configuration changed during install. Retry.")
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--replace", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--port", type=int)
+    parser.add_argument("--ws-port", type=int)
+    args = parser.parse_args()
+    try:
+        if not (ROOT / "project.godot").is_file() or Path(
+            git(ROOT, "rev-parse", "--show-toplevel")
+        ).resolve() != ROOT:
+            raise ValueError("Install both addons into a Godot project at the Git root.")
+        if not shutil.which("uvx") or not shutil.which("python"):
+            raise ValueError("Put python and uvx on PATH.")
+        binary = editor_binary()
+        version = subprocess.check_output([binary, "--version"], text=True, timeout=12).strip()
+        if not re.match(r"4\.(?:[7-9]|\d{2,})\.", version):
+            raise ValueError("Godot 4.7+ required, got " + version)
+        print("Godot:", binary, version)
+        http, ws = ports()
+        section = template(args.port if args.port is not None else http,
+                           args.ws_port if args.ws_port is not None else ws)
+        install(ROOT, section, args.replace, args.dry_run)
+    except (RoutingError, OSError, ValueError, subprocess.SubprocessError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

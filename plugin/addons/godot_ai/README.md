@@ -1,3 +1,7 @@
+## 增强版新增 Godot AI Router
+
+平级的 `addons/godot_ai_router` 为 Codex 提供多工作树绑定、编辑器按需启动与释放、会话缓存和长测试支持。请同时安装两个目录，在游戏项目根目录运行 `python -B addons/godot_ai_router/install.py`。增强版禁用官方在线更新。以下为上游介绍，安装步骤以增强版随包说明为准。
+
 # Godot AI
 
 Connect AI assistants to a live Godot editor via the [Model Context Protocol](https://modelcontextprotocol.io/introduction) (MCP).
