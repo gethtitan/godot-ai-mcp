@@ -1,4 +1,6 @@
 import hashlib
+import json
+import os
 import runpy
 import subprocess
 import sys
@@ -13,6 +15,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugin/addons/godot_ai_router"))
 
+from desktop import merge_profile, register
 from install import install, template
 from workspaces import Pool, RoutingError
 
@@ -31,6 +34,38 @@ class Distribution(unittest.TestCase):
         self.section = template(8140, 8141)
         self.output = StringIO()
         self.enterContext(redirect_stdout(self.output))
+
+    def test_harness_filtered_git_environment(self):
+        env = dict(os.environ, GIT_CONFIG_COUNT="1")
+        env.pop("GIT_CONFIG_KEY_0", None)
+        with patch("workspaces.os.environ", env):
+            self.assertEqual(Pool(self.root).main, self.root)
+            self.assertEqual(os.environ["GIT_CONFIG_COUNT"], "1")
+
+    def test_desktop_patch(self):
+        original = b"- id: existing\r\n  config: {}\r\n"
+        entry = {"id": "mcp-godot-ai", "name": "@deepseek-ai/dsh-mcp-client"}
+        changed = merge_profile(original, entry)
+        self.assertTrue(changed.startswith(original))
+        self.assertEqual(merge_profile(changed, entry), changed)
+        self.assertEqual(merge_profile(changed, None), original)
+        with self.assertRaises(ValueError):
+            merge_profile(b"- id: mcp-godot-ai\n", entry)
+
+    def test_desktop_registry(self):
+        path = self.root.parent / "projects.json"
+        with self.assertRaises(ValueError):
+            register(path, "game", self.root)
+        (self.root / "project.godot").touch()
+        cfg = self.root / "addons/godot_ai/plugin.cfg"
+        cfg.parent.mkdir(parents=True)
+        cfg.write_bytes((ROOT / "plugin/addons/godot_ai/plugin.cfg").read_bytes())
+        register(path, "game", self.root)
+        self.assertEqual(json.loads(path.read_bytes()), {"game": str(self.root)})
+        with self.assertRaises(ValueError):
+            register(path, "alias", self.root)
+        register(path, "game", None)
+        self.assertEqual(json.loads(path.read_bytes()), {})
 
     def test_migrate(self):
         original = (
@@ -98,7 +133,8 @@ class Distribution(unittest.TestCase):
         )
         with zipfile.ZipFile(archive) as z:
             self.assertIsNone(z.testzip())
-            self.assertIn("addons/godot_ai_router/INSTALL.md", z.namelist())
+            for name in ("INSTALL.md", "desktop.py", "project_hub.py"):
+                self.assertIn(f"addons/godot_ai_router/{name}", z.namelist())
             self.assertTrue(
                 all(
                     name.startswith(("addons/godot_ai/", "addons/godot_ai_router/"))

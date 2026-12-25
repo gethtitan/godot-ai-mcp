@@ -1,4 +1,5 @@
 import asyncio
+import json
 import sys
 import tempfile
 import unittest
@@ -9,6 +10,7 @@ from unittest.mock import AsyncMock, Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugin/addons/godot_ai_router"))
 
 from editors import Editor, select_session
+from project_hub import ProjectHub
 from router import Router, catalog, result
 from workspaces import Lease, Pool, RoutingError, caller
 
@@ -124,6 +126,57 @@ class RoutingTests(unittest.IsolatedAsyncioTestCase):
     async def bind(self, thread="a", slot="slot-01"):
         response = await self.request(thread, "workspace_bind", workspace=slot)
         self.assertFalse(response["isError"], response)
+
+    async def test_project_hub_two_main_worktrees(self):
+        registry = self.a.parent / "registry.json"
+        registry.write_text(json.dumps({"A": str(self.a), "B": str(self.b)}), encoding="utf8")
+        hub = ProjectHub(registry, self.router.upstream)
+        self.addAsyncCleanup(hub.close)
+        hub.catalog.allowed = self.router.allowed
+        for root in (self.a, self.b):
+            root.mkdir()
+            (root / "project.godot").touch()
+            (root / ".git").mkdir()
+            with patch("workspaces.git", return_value=str(root / ".git")):
+                router = hub.get_router(root)
+                router.pool.current = self.pool.current
+
+        async def call(name, **args):
+            return await hub.handle("tools/call", {"name": name, "arguments": args})
+
+        self.assertTrue(
+            (await call("workspace_bind", project=str(self.a), workspace="main"))["isError"]
+        )
+        self.assertTrue((await call("test_run"))["isError"])
+        first, second = await asyncio.gather(
+            *(call("workspace_bind", project=alias, workspace="main") for alias in ("A", "B"))
+        )
+        a, b = [x["structuredContent"]["binding_id"] for x in (first, second)]
+        self.assertNotEqual(a, b)
+        await call("test_run", binding_id=a, suite="A")
+        await call("test_run", binding_id=b, suite="B")
+        self.assertEqual(
+            [args for _, args in self.sent],
+            [{"session_id": "S1", "suite": "A"}, {"session_id": "S2", "suite": "B"}],
+        )
+        registry.write_text(json.dumps({"A": str(self.b)}), encoding="utf8")
+        self.assertTrue((await call("test_run", binding_id=a))["isError"])
+        self.assertTrue((await call("test_run", binding_id=b))["isError"])
+        self.assertFalse((await call("workspace_release", binding_id=a))["isError"])
+        self.assertTrue((await call("workspace_status", binding_id=a))["isError"])
+        await hub.close()
+        self.assertFalse(hub.bindings)
+
+    async def test_hub_schema_is_separate_from_codex(self):
+        self.router.upstream.request = AsyncMock(return_value={"tools": []})
+        hub = ProjectHub(self.a, self.router.upstream)
+        page = await hub.handle("tools/list", {})
+        schemas = {t["name"]: t["inputSchema"] for t in page["tools"]}
+        self.assertIn("workspace_projects", schemas)
+        self.assertEqual(schemas["workspace_bind"]["required"], ["workspace", "project"])
+        self.assertEqual(schemas["workspace_release"]["required"], ["binding_id"])
+        codex = await self.router.handle("tools/list", {})
+        self.assertEqual(codex["tools"][0]["inputSchema"]["required"], ["workspace"])
 
     async def test_independent_bindings_and_followup(self):
         await asyncio.gather(self.bind(), self.bind("b", "slot-02"))

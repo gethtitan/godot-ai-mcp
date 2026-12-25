@@ -26,6 +26,7 @@ def build(output: Path, revision: int):
         files[rel.removeprefix("plugin/")] = path.read_bytes()
     for required in ("godot_ai/plugin.gd", "godot_ai_router/router.py",
                      "godot_ai_router/.gdignore", "godot_ai_router/install.py",
+                     "godot_ai_router/desktop.py", "godot_ai_router/project_hub.py",
                      "godot_ai_router/config.example.toml"):
         if "addons/" + required not in files:
             raise ValueError(f"Missing {required}")

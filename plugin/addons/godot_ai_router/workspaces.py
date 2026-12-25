@@ -30,9 +30,15 @@ def caller(meta):
 
 
 def git(path, *args):
+    # Harness can strip GIT_CONFIG_KEY_* while leaving an orphaned count.
+    # Scope the repair to local layout queries. Leave valid overrides intact.
+    env = os.environ.copy()
+    if "GIT_CONFIG_KEY_0" not in env and args[:1] in (("rev-parse",), ("worktree",)):
+        env.pop("GIT_CONFIG_COUNT", None)
     result = subprocess.run(
         ["git", "-C", str(path), *args],
         stdin=subprocess.DEVNULL,
+        env=env,
         capture_output=True,
         encoding="utf-8",
         timeout=10,

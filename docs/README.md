@@ -1,7 +1,10 @@
-# Godot AI 增强版 · Codex 工作树路由
+# Godot AI 增强版 · Codex 和 DeepSeek Harness 工作树路由
+
+[下载增强版源码 ZIP](https://github.com/gethtitan/godot-ai-mcp/archive/refs/heads/enhanced.zip) · [首次安装](router/INSTALL.md#准备项目) · [Codex](router/INSTALL.md#codex-项目级配置) · [DeepSeek Harness 桌面版](router/INSTALL.md#deepseek-harness-桌面版)
 
 本仓库的 `enhanced` 分支在官方插件旁增加了 [Godot AI Router](../plugin/addons/godot_ai_router/README.md)。每个 Codex 线程绑定自己的 Git 工作树，多个 Agent 可并行操作不同的 Godot 编辑器，共用一个 MCP 后端。
 
+- **Harness 桌面版**。使用[用户级多项目入口](router/INSTALL.md#deepseek-harness-桌面版)，按项目和工作树绑定，各会话使用独立的 `binding_id`。下方示例适用于 Codex。
 - **自动找槽位**。按 Git 登记信息识别 `slot-01` 等槽位，支持增加槽位和自定义路径。只有主工作树时用 `main`。
 - **按需启动和释放**。复用已有编辑器，缺失时启动无头编辑器。最后一个绑定释放后关闭托管编辑器，保留用户打开的窗口。
 - **减少重复查询**。缓存托管会话，后台刷新，闲置后暂停。长测试等待独立游戏进程时仍可维持 MCP 连接。

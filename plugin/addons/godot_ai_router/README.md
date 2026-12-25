@@ -1,4 +1,6 @@
-# Godot AI Router for Codex
+# Godot AI Router for Codex and DeepSeek Harness
+
+For Harness Desktop, use the user-level multi-project setup in the packaged INSTALL.md. Run desktop.py install once and desktop.py add NAME ROOT per trusted project. Call workspace_projects, bind with project and workspace, then include binding_id on every subsequent call through release. The following setup is for Codex.
 
 Windows · Godot 4.8 · Python 3.11–3.14 · Git · uvx · Godot AI 4.6.2
 
