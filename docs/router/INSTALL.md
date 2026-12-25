@@ -1,5 +1,47 @@
 # Windows 安装与升级
 
+## 快速上手
+
+**Codex 每个项目安装一次，无需登记。DeepSeek Harness 桌面版每个 Windows 用户安装一次，每个项目再登记一次。** 两者都能自动发现工作树槽位，无需逐个登记。
+
+### 1. 把插件复制到游戏项目
+
+准备好 Godot 4.8、Git、Python 3.11–3.14 和 uvx。游戏项目应在 Git 仓库根目录，且已有至少一次提交。
+
+1. [下载 enhanced 源码 ZIP](https://github.com/gethtitan/godot-ai-mcp/archive/refs/heads/enhanced.zip)，解压后打开 `plugin/addons/`。
+2. 把 `godot_ai` 和 `godot_ai_router` 两个文件夹完整复制到游戏项目的 `addons/` 下，保留 `.gdignore`。已有旧版请先看[升级和回退](#升级和回退)。
+3. 在 Godot 的「项目设置 → 插件」中只需启用 **Godot AI**，然后打开并保存一个场景。
+
+### 2. 配置你使用的客户端
+
+在游戏项目的主工作树根目录（能看到 `project.godot` 的目录）打开 PowerShell。只运行你使用的客户端对应的命令。
+
+**Codex** 在每个新项目中运行一次，然后在该项目中新开 Codex 会话。
+
+```powershell
+python -B addons/godot_ai_router/install.py
+```
+
+**DeepSeek Harness 桌面版** 首次使用时，先打开一次桌面端并完全退出，再运行以下安装命令。已安装过的用户直接跳到下一条登记命令。
+
+```powershell
+python -B addons/godot_ai_router/desktop.py install
+```
+
+**每个项目都要登记，包括第一个。** 把 `mygame` 换成唯一的项目名，保留末尾表示当前目录的 `.`。
+
+```powershell
+python -B addons/godot_ai_router/desktop.py add mygame .
+```
+
+首次登记后重新打开桌面端。以后接入新项目，复制并启用插件后，在新项目根目录运行 `add` 即可，无需重启。
+
+### 3. 验证连接
+
+在客户端新对话中发送下面这句话，确认返回的项目路径和场景正确。
+
+> 请用 Godot AI Router 绑定当前项目的 main 工作树，查看编辑器就绪状态和当前场景，最后释放绑定。不要修改场景。
+
 ## 准备项目
 
 适用于 Windows 上的可信 Git 项目。仓库需要至少一次提交（可用 `git rev-parse --verify HEAD` 检查）。主工作树根目录应同时包含 `.git` 目录和 `project.godot`。准备 Godot 4.8、Git、Python 3.11–3.14 和 uvx。首次启动需要联网下载匹配的 Python 后端。无需 GDA。
