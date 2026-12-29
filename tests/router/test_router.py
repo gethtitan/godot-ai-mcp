@@ -292,6 +292,76 @@ class RoutingTests(unittest.IsolatedAsyncioTestCase):
         self.router.cache.clock = lambda: self.now
         return self.router.cache
 
+    async def test_no_scene_can_open_first_scene_and_release(self):
+        self.managed()
+        self.sessions[0]["readiness"] = "no_scene"
+        self.router.allowed.add("scene_open")
+        with patch("editors.asyncio.sleep", side_effect=AssertionError("unexpected wait")):
+            bound = await self.request("a", "workspace_bind", workspace="slot-01")
+            self.assertEqual(bound["structuredContent"]["readiness"], "no_scene")
+            await self.request("a", "scene_open", path="res://main.tscn")
+            self.assertEqual(self.sent[-1][1]["session_id"], "S1")
+        editor = Editor(self.pool, "slot-01", self.router.upstream.call)
+        editor.owned_pid = Mock(side_effect=[123, 123, None])
+        editor.find = AsyncMock(side_effect=[self.sessions[0], None])
+        with patch("editors.asyncio.sleep", new_callable=AsyncMock):
+            self.assertTrue(await editor.stop())
+        self.assertEqual(self.sent[-1][1]["op"], "quit")
+
+    async def test_bind_while_playing_and_forward_to_matching_session(self):
+        self.sessions[0]["readiness"] = "playing"
+        self.router.allowed.update({"editor_screenshot", "game_manage", "project_manage"})
+        with patch("editors.asyncio.sleep", side_effect=AssertionError("unexpected wait")):
+            bound = await self.request("a", "workspace_bind", workspace="slot-01")
+            self.assertEqual(bound["structuredContent"]["readiness"], "playing")
+            for name, args in [
+                ("editor_manage", {"op": "state"}),
+                ("editor_screenshot", {"source": "game"}),
+                ("game_manage", {"op": "debug_status"}),
+                ("project_manage", {"op": "stop"}),
+            ]:
+                response = await self.request("a", name, **args)
+                self.assertFalse(response["isError"])
+                self.assertEqual(self.sent[-1], (name, dict(args, session_id="S1")))
+            released = await self.request("a", "workspace_release")
+            self.assertFalse(released["structuredContent"]["stopped"])
+            self.assertEqual(len(self.sent), 4)
+
+    async def test_refresh_tracks_play_transitions_but_not_importing(self):
+        cache = self.managed()
+        await self.bind()
+        for state in ("playing", "ready", "playing"):
+            self.sessions[0] = dict(self.sessions[0], readiness=state)
+            await cache.refresh()
+            self.assertEqual(cache.entries["slot-01"].session["readiness"], state)
+        self.sessions[0] = dict(self.sessions[0], readiness="importing")
+        await cache.refresh()
+        self.assertFalse(cache.entries)
+
+    async def test_stop_managed_game_once_before_editor_quit(self):
+        editor = Editor(self.pool, "slot-01", self.router.upstream.call)
+        playing = dict(session(self.a), readiness="playing")
+        editor.owned_pid = Mock(side_effect=[123, 123, 123, 123, None])
+        editor.find = AsyncMock(side_effect=[playing, playing, session(self.a), None])
+        with patch("editors.asyncio.sleep", new_callable=AsyncMock):
+            self.assertTrue(await editor.stop())
+        self.assertEqual(self.sent, [
+            ("project_manage", {"op": "stop", "session_id": "S1"}),
+            ("editor_manage", {"op": "quit", "params": {}, "session_id": "S1"}),
+        ])
+
+    async def test_refused_game_stop_keeps_binding_and_never_quits(self):
+        self.managed()
+        await self.bind()
+        self.sessions[0]["readiness"] = "playing"
+        self.router.upstream.call = AsyncMock(side_effect=[
+            result({"sessions": self.sessions}), result({"error": "refused"}, True)
+        ])
+        response = await self.request("a", "workspace_release")
+        self.assertTrue(response["isError"])
+        self.assertIsNotNone(self.pool.lookup("a"))
+        self.assertEqual(self.router.upstream.call.await_count, 2)
+
     async def test_managed_hit_and_one_background_query_for_two_slots(self):
         cache = self.managed()
         await self.bind()

@@ -4,7 +4,7 @@ import asyncio
 import time
 from dataclasses import dataclass
 
-from editors import list_sessions, select_session
+from editors import ROUTABLE, list_sessions, select_session
 from workspaces import Lease, RoutingError
 
 
@@ -84,12 +84,13 @@ class SessionCache:
                 current = None
             if (
                 not current
-                or current.get("readiness") != "ready"
+                or current.get("readiness") not in ROUTABLE
                 or current["editor_pid"] != entry.session["editor_pid"]
                 or current["session_id"] != entry.session["session_id"]
             ):
                 self.discard(name)
             else:
+                entry.session = current
                 entry.checked = now
 
     async def _run(self):

@@ -10,7 +10,7 @@
 - **减少重复查询**。缓存托管会话，后台刷新，闲置后暂停。长测试等待独立游戏进程时仍可维持 MCP 连接。
 - **项目独立配置**。安装脚本管理项目级 Codex 配置。增强版关闭官方在线更新，配套安装两个目录后不会自动改写 Codex 用户配置。
 
-[安装与升级](router/INSTALL.md) · [Router 使用和排障](router/02-Router功能与使用.md) · [开发方案](router/01-增强版开发方案.md) · [Godot 4.8 撤销问题 #1](https://github.com/gethtitan/godot-ai-mcp/issues/1)
+[安装与升级](router/INSTALL.md) · [增强版测试清单](router/testing/README.md) · [Router 使用和排障](router/02-Router功能与使用.md) · [开发方案](router/01-增强版开发方案.md) · [Godot 4.8 撤销问题 #1](https://github.com/gethtitan/godot-ai-mcp/issues/1)
 
 ```text
 workspace_bind(workspace="main")

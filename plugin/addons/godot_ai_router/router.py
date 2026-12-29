@@ -27,7 +27,7 @@ def local_tool(name, description, properties=None):
 LOCAL = [
     local_tool(
         "workspace_bind",
-        "Bind this Codex thread once. Reuse the editor or start headless and wait for ready.",
+        "Bind once. Reuse an editor (ready, playing, no_scene), or start a headless editor.",
         {"workspace": {"type": "string", "description": "main or the assigned slot-NN"}},
     ),
     local_tool(
@@ -201,7 +201,7 @@ class Router:
                     {
                         **info,
                         "bound": True,
-                        "readiness": "ready",
+                        "readiness": session["readiness"],
                         "editor_pid": session["editor_pid"],
                         "managed": editor.owned_pid() == session["editor_pid"],
                     }

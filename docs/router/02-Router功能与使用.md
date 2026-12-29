@@ -24,7 +24,11 @@ Router 按 MCP 连接运行，不额外监听端口。每个工作树通过 Git 
 
 在可信工作树根目录运行 `codex mcp get godot-ai --json`，确认入口为 `python -B addons/godot_ai_router/router.py`。依赖 Windows、Git、Python 3.11+、uvx、Godot 4.8 和已启用的 Godot AI 插件。编辑器路径可用环境变量 `GODOT_AI_EDITOR` 覆盖，指向编辑器本体。后端版本和依赖日期见 [项目 MCP 配置示例](../../plugin/addons/godot_ai_router/config.example.toml)。
 
-以下是 MCP 调用示例。每个线程首次操作编辑器前绑定一次。先检查 `branch`、`editor_pid` 和 `readiness="ready"`，再继续执行。
+以下是 MCP 调用示例。每个线程首次操作编辑器前绑定一次。先检查 `branch`、`editor_pid` 和 `readiness`。下面的测试示例需要 `ready`。其他状态按以下规则处理，验收步骤见[增强版测试清单](testing/README.md)。
+
+- `playing` 时可直接查询运行状态、调用 `game_manage` 或 `editor_screenshot(source="game")`。写入限制由后端判断。修改场景前先调用 `project_manage(op="stop")`。
+- `no_scene` 时可调用 `scene_open` 打开第一个场景。两种状态下 Router 都会返回实际状态。
+- `importing` 时继续等待扫描结束。最后一个绑定释放时，如果托管编辑器仍在运行游戏，会先停止游戏，再退出编辑器。外部编辑器和还有其他绑定的编辑器不受影响。
 
 ```text
 workspace_bind(workspace="main")

@@ -25,6 +25,14 @@ editor_manage(op="state")
 workspace_release()
 ```
 
+With `no_scene`, call `scene_open` to open the first scene.
+While the game runs, `playing` is a connected session. Use
+`editor_manage(op="state")`, `editor_screenshot(source="game")` or
+`game_manage(op="debug_status")` without rebinding. The backend still enforces
+write restrictions. Use `project_manage(op="stop")` before editing.
+The last release stops play before quitting a router-owned editor. External
+editors and editors with other bindings are left running.
+
 For a claimed worktree at `<parent>/<repository>-slots/slot-01`, use
 `workspace_bind(workspace="slot-01")`. Detached worktrees are rejected.
 A command that times out is never automatically replayed. Inspect its outcome

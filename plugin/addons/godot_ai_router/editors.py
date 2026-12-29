@@ -10,6 +10,10 @@ from pathlib import Path
 
 from workspaces import RoutingError
 
+# These sessions can receive calls. Only the backend knows per-tool write guards.
+IDLE_STATES = ("ready", "no_scene")
+ROUTABLE = (*IDLE_STATES, "playing")
+
 
 def editor_binary():
     override = os.environ.get("GODOT_AI_EDITOR")
@@ -151,7 +155,7 @@ class Editor:
         ready_pid = None
         while True:
             session = await self.find()
-            if session and session.get("readiness") == "ready":
+            if session and session.get("readiness") in ROUTABLE:
                 if launched and launched.pid != session["editor_pid"]:
                     raise RoutingError(
                         "Another editor appeared during startup. Check for duplicates."
@@ -183,14 +187,22 @@ class Editor:
         if not pid:
             return False
         # A completed test may briefly leave the editor marked busy or importing.
+        stop_requested = False
         for _ in range(30):
             session = await self.find()
             if self.owned_pid() != pid:
                 return False
             if session and session["editor_pid"] != pid:
                 raise RoutingError("Editor PID changed. Refusing to stop another process.")
-            if session and session.get("readiness") == "ready":
+            if session and session.get("readiness") in IDLE_STATES:
                 break
+            if session and session.get("readiness") == "playing" and not stop_requested:
+                reply = await self.invoke(
+                    "project_manage", {"op": "stop", "session_id": session["session_id"]}
+                )
+                if reply.get("isError"):
+                    raise RoutingError("Could not stop managed game. Check workspace_status.")
+                stop_requested = True
             await asyncio.sleep(1)
         else:
             raise RoutingError(

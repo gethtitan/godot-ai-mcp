@@ -20,7 +20,7 @@ Use a clean disposable test project. Never point a runner at a user’s game.
    This runs `test_run` against real Godot. Require zero failures. Restart after
    changing [preloaded dependencies](testing.md#test-run-freshness-after-dependency-edits).
 3. Exercise changed behavior in the editor. Check readiness, responses, logs,
-   visible changes and undo. Inspect the diff for [accidental saves](../AGENTS.md#live-smoke-scene-hygiene).
+   visible changes and undo. Inspect the diff for [accidental saves](../AGENTS.upstream.md#live-smoke-scene-hygiene).
 4. Run the additional checks below when applicable. Commit only after they pass.
 
 | Change | Additional verification |
@@ -85,7 +85,7 @@ editor you started.
 ## Verify lifecycle and updates throughout implementation
 
 Use only isolated projects and separate settings, client configs and capability
-directories. Keep caches outside the project. Follow the [worktree rules](../AGENTS.md#worktrees).
+directories. Keep caches outside the project. Follow the [worktree rules](../AGENTS.upstream.md#worktrees).
 Inspect a clean visible editor before and after each meaningful change. Load
 real handlers first. Keep deliberate failure tests in a separate editor.
 
