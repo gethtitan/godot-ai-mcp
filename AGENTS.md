@@ -23,3 +23,23 @@
 
 - **修改客户端配置时**，按[安装与升级指南](docs/router/INSTALL.md)验证重复安装无变化。Codex 与 OpenCode v2 由 `install.py` 合并项目配置，保留其他 MCP 和用户配置。测试 Harness 安装器时将 `DSH_HOME` 指向临时目录。
 - **发布时**，保持官方在线更新关闭。用 `script/custom-release.py` 打包，核对 ZIP 中的 `addons/godot_ai/`、`addons/godot_ai_router/` 和 Router 的 `.gdignore`，再在空白项目验证绑定和释放。
+
+## Worktree Pool
+
+- **启用条件与手册指针**：仅在需要建立 worktree 或多代理并行修改时——即运行 `/implement-spec`、派发并行写代码子代理、或用户要求隔离开发（以及处理槽位异常）——先读 [docs/worktree-playbook.md](docs/worktree-playbook.md)（异常恢复见 [docs/worktree-reference.md](docs/worktree-reference.md)）。
+- **生命周期与技能覆盖**：固定槽位永久保留，归还用 `git switch --detach enhanced` 替代删除；**严禁 `git worktree remove` / `prune`**。
+- **未跟踪资产护栏**：保留槽位内本地插件、配置与热缓存，变更只经当前分支 commit 交付（严禁 `git clean -fdx`、`git clean -fd`、`git stash`、`git config --local`）。
+
+## Agent skills
+
+### Issue tracker
+
+议题和规格记录在 `gethtitan/godot-ai-mcp` 的 GitHub Issues。见 [议题跟踪](docs/agents/issue-tracker.md)。
+
+### Triage labels
+
+分流时使用五个默认状态标签。见 [分流标签](docs/agents/triage-labels.md)。
+
+### Domain docs
+
+本仓库使用单一领域文档布局。见 [领域文档](docs/agents/domain.md)。
