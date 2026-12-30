@@ -178,6 +178,8 @@ class GodotAIFastMCP(FastMCP):
         super().__init__(*args, **kwargs)
         from godot_ai.middleware.modern_protocol import ModernProtocolOnly
 
+        # First-added is outermost: reject negotiation before any component
+        # middleware can allocate protocol state or dispatch application work.
         self.add_middleware(ModernProtocolOnly())
 
     def set_hidden_promoted_tools(self, names: set[str]) -> None:
