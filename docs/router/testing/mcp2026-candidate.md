@@ -6,6 +6,23 @@
 
 ## 可安装材料
 
+最终本地候选为 `E:\GodotPro\godot-ai-mcp-assets\mcp-2026-r15`，未对外发布。
+`godot-ai-enhanced-4.6.2-r15.zip` SHA-256：
+`afa5ed43cb067614bfd18b04ebea9c666342c09bc1e872251c1f6445250d91ee`。
+同目录自有 `godot_ai-4.6.2-py3-none-any.whl` SHA-256：
+`f8ff2f745275c70f800145afe2488db86403b4b6fdbb4b06ce741e73f7f9c6b6`。
+wheel 的 134 个 Python 模块与当前源码逐字节一致；361 项插件 ZIP 从合入审查修复的
+源码构建，合入 `3291c3fe` 测试解释器修复后重新构建得到同一 ZIP 校验值。
+三个真实客户端对这一 r15 包均已复验通过，完整证据和安装步骤保存在该长期目录。
+
+审查修复包括：启动诊断沿用 CliFinder 的 Dictionary 记录格式；ProjectHub 仅将
+progressToken 等允许的进度元数据传给下游，保留 Hub 自己的绑定身份，避免吞掉
+长测试进度或接受伪造会话；Harness 更换后端时逐项目提示重新登记并输出已验证的
+本机记录路径，不自动向其他登记工程写文件。默认 Python 运行安装回归时，测试
+显式选择槽位里已验证的候选后端，避免误用未装后端的系统解释器。
+
+下面 r13、r14 为过程留档，不代替最终 r15 校验值。
+
 已实测留档为 `E:\GodotPro\godot-ai-mcp-assets\mcp-2026-r14`。r14 ZIP
 SHA-256 为 `bf89c7975072ad8fd6e045fbf0d68c0418ff18d1078b082a76fd9e9460e86334`，
 wheel 与下方 r13 相同，已逐文件核对其 Python 源码。r13→r14 仅插件启动函数
@@ -14,8 +31,8 @@ wheel 与下方 r13 相同，已逐文件核对其 Python 源码。r13→r14 仅
 
 r14 后发现仅在开启启动诊断时会触发的回调类型错误：启动 trace 接收 Dictionary，
 新增诊断误传 String。真实 Godot 测试先明确失败，再改为既有 CliFinder 字典记录；
-当前源码已修复，后续候选须在集成审查后重新打包和三客户端复验。r14 保留作为
-实际通过正常启动链路的证据，不作为最终可发布结论；其目录另有 KNOWN-ISSUES.md。
+该问题在审查后的 r15 已修复，真实编辑器开启启动诊断也成功完成独立自启且没有
+SCRIPT ERROR；三客户端已重测。r14 保留作为过程证据，其目录另有 KNOWN-ISSUES.md。
 
 长期资产目录为 `E:\GodotPro\godot-ai-mcp-assets\mcp-2026-r13`，包含插件 ZIP、
 wheel、两个 SHA-256 文件、安装说明和三客户端脱敏证据。r13 ZIP SHA-256 为
@@ -72,6 +89,19 @@ Codex 标记 `CodexCLI_edd85aefe78b`、OpenCode 标记 `OpenCodeQA_r14_20261230A
 Harness 标记 `HarnessUnique1798631555` 均在新场景中恰好一次并成功回读；
 三客户端都释放至 remaining=0，托管编辑器结束，绑定表无残留。
 
+r15 在三个全新独立工程复验：
+
+| 客户端 | 成功业务工具 | 入口请求 / Router→Attach / Attach→HTTP | 磁盘唯一标记 |
+| --- | --- | --- | --- |
+| Codex CLI 0.178.0 | 8 | 11 / 23 / 55 | `CodexCLI_568a4e7d730c` |
+| OpenCode CLI v2.7.0 | 7 | 11 请求、21 双向事件 / 22 / 53 | `OpenCodeQA_r15_20261230A` |
+| Harness 随包 CLI 0.4.0-rc.2 | 9 | 13 / 24 / 57 | `HarnessUnique1798632910` |
+
+标记各恰好一次，保存后重新加载并回读一致；三个释放均 stopped=true、remaining=0。
+全部 MCP 请求仍为 2026-07-28，无 initialize 或降级；入口包装器只透传原字节，
+不修改元数据。每次安装验收结束恢复原生成命令并核对幂等性。任务专用编辑器、
+模型、客户端私有服务和后端已回收，日常工程和客户端配置未修改。
+
 三个流程分别保存唯一标记并从重开场景回读；磁盘每个标记仅一次，最后释放都返回
 `bound:false, stopped:true, remaining:0`。OpenCode 首次业务成功后又为入口取证
 重复流程，保留 A/B 两个不同标记，各一次；未重放同一个写请求。
@@ -102,6 +132,11 @@ catalog/baseline/states/isolation/recovery 全部通过；其中模拟目录转�
 并发不冒充三款真实客户端。本票新增 seam 专项和全量结果见本次交付记录。
 
 最终源码回归（Windows / 同一 Godot 4.8）：
+
+r15 合入审查修复后另跑 Router 63 项、Hub 进度与取消 3 项、真实安装/trace 2 项，
+全部通过；增强版五组再次全部通过，报告 `godot-enhanced-si8lf0ma/report.json`
+为 completed=true、cleanup_errors=[]。下表全量结果为审查前完成的源码基线；
+不能把它当作对之后每次变更重新跑过全量的声明。
 
 | 检查 | 结果 |
 | --- | --- |
