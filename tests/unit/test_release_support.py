@@ -80,8 +80,12 @@ def _build_pair(root: Path, key: Path, public: str) -> tuple[Path, Path, str, st
     repo, _ = _repository(root, public)
     readme = repo / "plugin/addons/godot_ai/README.md"
     readme.write_text("runtime-inert documentation\n")
-    # Source pair checks use the production canonical version line format.
-    (repo / "pyproject.toml").write_text('[project]\nname = "godot-ai"\nversion = "4.0.0"\n')
+    # Source pair checks use production's canonical LF blobs, including on Windows.
+    config = repo / "plugin/addons/godot_ai/plugin.cfg"
+    config.write_text(config.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+    (repo / "pyproject.toml").write_text(
+        '[project]\nname = "godot-ai"\nversion = "4.0.0"\n', encoding="utf-8", newline="\n"
+    )
     _run("git", "add", ".", cwd=repo)
     _run("git", "commit", "-qm", "candidate A", cwd=repo)
     a = _run("git", "rev-parse", "HEAD", cwd=repo).decode().strip()
@@ -90,7 +94,9 @@ def _build_pair(root: Path, key: Path, public: str) -> tuple[Path, Path, str, st
     readme.unlink()
     for path in (repo / "pyproject.toml", repo / "plugin/addons/godot_ai/plugin.cfg"):
         path.write_text(
-            path.read_text(encoding="utf-8").replace("4.0.0", "4.0.1"), encoding="utf-8"
+            path.read_text(encoding="utf-8").replace("4.0.0", "4.0.1"),
+            encoding="utf-8",
+            newline="\n",
         )
     _run("git", "add", ".", cwd=repo)
     _run("git", "commit", "-qm", "qualification B", cwd=repo)

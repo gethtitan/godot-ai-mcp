@@ -18,6 +18,9 @@ python -B script/test-enhanced.py
 
 ## 本期验收
 
+MCP 2026-07-28 的整合结果、逐段协议证据和覆盖边界见
+[集成回归记录](mcp2026-regression.md)。
+
 ### MCP 2026-07-28 动态目录与订阅
 
 运行 `.venv\Scripts\python.exe -B -m pytest tests/integration/test_catalog_subscriptions.py`。
