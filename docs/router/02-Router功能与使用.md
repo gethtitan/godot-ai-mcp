@@ -5,8 +5,8 @@
 ## 一次调用如何找到编辑器
 
 ```text
-Codex 线程
-  → 项目级 Router（按 threadId 查绑定，校验工作树）
+Codex 线程或 OpenCode v2 会话
+  → 项目级 Router（按客户端和会话标识查绑定，校验工作树）
   → godot-ai attach（带上匹配的 session_id）
   → 共享后端（HTTP 8001、WebSocket 8002）
   → 对应项目路径的 Godot 编辑器
@@ -21,6 +21,8 @@ Router 按 MCP 连接运行，不额外监听端口。每个工作树通过 Git 
 | Godot 导入缓存 | 每个工作树独立 | 保留各自的 `.godot/`，避免交叉覆盖 |
 
 ## 日常使用
+
+OpenCode v2 从工作树根目录启动，使用 `opencode debug config` 核对项目的 `mcp.servers.godot-ai`。每个新对话独立绑定。使用 Code Mode 时通过 `tools["godot-ai"]` 调用下方工具。安装命令见[安装说明](INSTALL.md)。
 
 在可信工作树根目录运行 `codex mcp get godot-ai --json`，确认入口为 `python -B addons/godot_ai_router/router.py`。依赖 Windows、Git、Python 3.11+、uvx、Godot 4.8 和已启用的 Godot AI 插件。编辑器路径可用环境变量 `GODOT_AI_EDITOR` 覆盖，指向编辑器本体。后端版本和依赖日期见 [项目 MCP 配置示例](../../plugin/addons/godot_ai_router/config.example.toml)。
 
@@ -51,7 +53,7 @@ workspace_release()
 
 ## 工作树和线程隔离
 
-- 按 Codex 请求的线程 ID 查找绑定。缺少或冲突时拒绝项目操作。不要用父线程 ID、上一次绑定或全局活动编辑器代替。线程 ID 只用于分流。
+- Codex 使用 `threadId`，OpenCode v2 使用 `_meta["ai.opencode/sessionID"]`。Router 给 OpenCode 的绑定键加上 `opencode:` 前缀。标识缺少或冲突时拒绝项目操作。不要用父线程 ID、上一次绑定或全局活动编辑器代替。标识只用于分流。
 - 默认按路径约定筛选已登记槽位。例子为 `D:\Projects\demo-slots\slot-01`。槽位编号为至少两位数字，没有固定数量上限。新增标准路径的槽位在认领后可按名称绑定。绑定时按 Git 登记信息发现工作树，可显式配置容器和历史路径。
 - 校验项目文件、Git 根目录、公共目录和分支。处于 detached HEAD 的空闲槽位不能绑定。每次转发复核工作树指针、HEAD 和最近一次 checkout，未变化时复用已验证路径。归还后即使再次使用同名分支，旧绑定也失效。
 - 同一工作树的操作串行，不同工作树可以并行。按项目绝对路径唯一匹配会话，出现重复匹配时停止转发。
@@ -103,7 +105,7 @@ workspace_release()
 python -B addons/godot_ai_router/recover.py
 ```
 
-仅在确认原线程已结束、核实完整分支名且准备归还槽位时，由主代理执行以下命令。替换两个占位符，不要批量释放。
+仅在确认原会话已结束、核实完整分支名且准备归还槽位时，由主代理执行以下命令。替换两个占位符，不要批量释放。OpenCode 使用列表中的完整标识，保留 `opencode:` 前缀，恢复脚本会读取项目的 OpenCode 配置。
 
 ```powershell
 python -B addons/godot_ai_router/recover.py --release "<线程ID>" --branch "<完整分支名>"

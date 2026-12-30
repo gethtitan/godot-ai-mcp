@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugin/addons/godot_ai_router"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests/enhanced"))
+from install import install, template
 from lab import Lab
 from protocol import Client, check
 from scenarios import baseline, catalog, isolation, recovery, states
@@ -22,7 +23,7 @@ async def finish(clients):
     for client in reversed(clients):
         if getattr(client.conn, "proc", None) is None:
             continue
-        if client.kind == "codex":
+        if client.kind in ("codex", "opencode"):
             for thread in ("alpha", "beta"):
                 try:
                     status = await client.call("workspace_status", thread=thread)
@@ -56,6 +57,9 @@ async def main(suite):
     path = lab.base / "report.json"
     try:
         lab.prepare(lab.a, "MainA", "2D")
+        if suite in ("all", "isolation"):
+            install(lab.a, template(lab.http, lab.ws), client="opencode")
+            clients.append(Client(lab, "opencode"))
         async with asyncio.TaskGroup() as tasks:
             for client in clients:
                 tasks.create_task(client.start())
@@ -67,7 +71,8 @@ async def main(suite):
             try:
                 if suite == "states":
                     await codex.call("workspace_bind", workspace="main")
-                details = await case(lab, *clients)
+                participants = clients if case is isolation else (native, codex, hub)
+                details = await case(lab, *participants)
                 if suite == "baseline":
                     await codex.call("workspace_release")
             except Exception as e:

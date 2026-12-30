@@ -15,8 +15,10 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugin/addons/godot_ai_router"))
 
+import opencode_config
 from desktop import merge_profile, register
 from install import install, template
+from recover import backend_command
 from workspaces import Pool, RoutingError
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -97,6 +99,75 @@ class Distribution(unittest.TestCase):
         with self.assertRaises(ValueError):
             template(8140, 8140)
 
+    def test_opencode_fresh_all_and_repeat(self):
+        cfg = self.root / "opencode.json"
+        install(self.root, self.section, client="all", dry_run=True)
+        self.assertFalse(cfg.exists() or self.cfg.exists())
+        install(self.root, self.section, client="all")
+        raw = cfg.read_bytes()
+        server = json.loads(raw)["mcp"]["servers"]["godot-ai"]
+        codex = tomllib.loads(self.section)["mcp_servers"]["godot-ai"]
+        self.assertEqual(server["command"], [codex["command"], *codex["args"]])
+        self.assertEqual(server["protocol"], "legacy")
+        self.assertEqual(backend_command(self.root, "opencode:alpha"),
+                         backend_command(self.root, "alpha"))
+        self.assertEqual(server["timeout"], dict(startup=60000, catalog=60000, execution=450000))
+        install(self.root, self.section, client="all")
+        self.assertEqual(cfg.read_bytes(), raw)
+        self.assertFalse((self.pool.state / "backups").exists())
+
+    def test_opencode_jsonc_migration(self):
+        cfg = self.root / ".opencode/opencode.jsonc"
+        cfg.parent.mkdir()
+        original = (
+            b'\xef\xbb\xbf{ // keep\r\n"model":"x/y", "mcp":{/* keep */"servers":{'
+            b'"other":{"command":["//foo,}","/*bar*/",]},'
+            b'"godot-ai":{"url":"secret"},},},}\r\n'
+        )
+        cfg.write_bytes(original)
+        with self.assertRaises(ValueError):
+            install(self.root, self.section, client="all")
+        self.assertFalse(self.cfg.exists())
+        self.assertEqual(cfg.read_bytes(), original)
+        install(self.root, self.section, client="opencode", replace=True)
+        raw = cfg.read_bytes()
+        self.assertTrue(raw.startswith(original.split(b'"godot-ai"')[0]))
+        self.assertNotIn("secret", self.output.getvalue())
+        self.assertEqual(next((self.pool.state / "backups").glob("*.jsonc")).read_bytes(), original)
+        install(self.root, self.section, client="opencode")
+        self.assertEqual(cfg.read_bytes(), raw)
+        self.assertFalse(self.cfg.exists())
+
+    def test_opencode_preserves_local_settings_and_recovers_without_codex(self):
+        path = self.root / "opencode.jsonc"
+        old = dict(type="local", command=["old"], timeout={"execution": 900000},
+                   environment={"TOKEN": "private"})
+        path.write_text("// settings\n" + json.dumps({"mcp": {"servers": {"godot-ai": old}}}),
+                        encoding="utf-8")
+        install(self.root, self.section, client="opencode", replace=True)
+        self.assertFalse(self.cfg.exists())
+        self.assertEqual(backend_command(self.root, "opencode:alpha")[0], "uvx")
+        _, config = opencode_config.parse(path.read_text(encoding="utf-8"))
+        server = config["mcp"]["servers"]["godot-ai"]
+        self.assertEqual(server["environment"], old["environment"])
+        self.assertEqual(server["timeout"]["execution"], 900000)
+        self.assertNotIn("private", self.output.getvalue())
+        install(self.root, self.section, client="opencode")
+
+    def test_opencode_insert_and_invalid(self):
+        entry = opencode_config.server(self.section)
+        for text in ('{"model":"x"}', '{"mcp":{"timeout":{}}}', '{"mcp":{"servers":{}}}'):
+            updated, existing = opencode_config.merge(text, entry)
+            self.assertFalse(existing)
+            self.assertEqual(json.loads(updated)["mcp"]["servers"]["godot-ai"], entry)
+        for text in ('{"mcp":1}', '{"mcp":{}, "mcp":{}}', '{,}', '[]', '{"mcp":{"servers":[]}}'):
+            with self.assertRaises(ValueError):
+                opencode_config.merge(text, entry)
+        for name in ("opencode.json", "opencode.jsonc"):
+            (self.root / name).write_text("{}")
+        with self.assertRaises(ValueError):
+            install(self.root, self.section, client="opencode")
+
     def test_dynamic_slots(self):
         slot = self.root.parent / "game-slots/slot-11"
         backup = self.root.parent / "backup/slot-12"
@@ -133,7 +204,7 @@ class Distribution(unittest.TestCase):
         )
         with zipfile.ZipFile(archive) as z:
             self.assertIsNone(z.testzip())
-            for name in ("INSTALL.md", "desktop.py", "project_hub.py"):
+            for name in ("INSTALL.md", "desktop.py", "project_hub.py", "opencode_config.py"):
                 self.assertIn(f"addons/godot_ai_router/{name}", z.namelist())
             self.assertTrue(
                 all(

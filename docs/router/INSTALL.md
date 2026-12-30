@@ -2,7 +2,7 @@
 
 ## 快速上手
 
-**Codex 每个项目安装一次，无需登记。DeepSeek Harness 桌面版每个 Windows 用户安装一次，每个项目再登记一次。** 两者都能自动发现工作树槽位，无需逐个登记。
+**Codex 与 OpenCode v2 每个项目安装一次，无需登记。DeepSeek Harness 桌面版每个 Windows 用户安装一次，每个项目再登记一次。** 三者都能自动发现工作树槽位，无需逐个登记。
 
 ### 1. 把插件复制到游戏项目
 
@@ -20,6 +20,12 @@
 
 ```powershell
 python -B addons/godot_ai_router/install.py
+```
+
+**OpenCode v2** 在每个新项目中运行一次，然后从项目根目录启动 OpenCode。若同时使用 Codex，把 `opencode` 换成 `all`。
+
+```powershell
+python -B addons/godot_ai_router/install.py --client opencode
 ```
 
 **DeepSeek Harness 桌面版** 首次使用时，先打开一次桌面端并完全退出，再运行以下安装命令。已安装过的用户直接跳到下一条登记命令。
@@ -58,7 +64,7 @@ $env:GODOT_AI_EDITOR = "D:\Tools\Godot_v4.8-stable_win64.exe"
 Test-Path $env:GODOT_AI_EDITOR  # 应返回 True
 ```
 
-只使用 [DeepSeek Harness 桌面版](#deepseek-harness-桌面版) 可以跳过 Codex 步骤。两种客户端可同时使用，分别配置。
+按需选择以下客户端。三种客户端可以同时使用。
 
 ## Codex 项目级配置
 
@@ -73,6 +79,21 @@ codex mcp get godot-ai --json
 核对命令指向 `addons/godot_ai_router/router.py`。脚本读取 Godot 4.8 的端口记录，缺省使用 HTTP 8642、WebSocket 9500。需要时在两次调用中都追加 `--port 8001 --ws-port 8002`，以实际编辑器设置为准。若已有同名配置，先核对预览，再给安装命令追加 `--replace`。脚本只修改项目的 `.codex/config.toml`，修改前备份已有文件到 Git 公共目录下的 `godot-ai-router/backups`。请另外核对用户级配置中是否有其他名称的直连入口。
 
 在受信任的项目根目录新开 Codex 会话，调用 `workspace_bind(workspace="main")`，确认分支和 `readiness="ready"`，再调用 `workspace_status()`。结束时调用 `workspace_release()`。日常工具省略 `session_id`。
+
+## OpenCode v2 项目级配置
+
+已验证 Windows CLI v2.7.0。需要客户端在每次工具调用时提供 `ai.opencode/sessionID`。安装器使用旧版 MCP 握手（`protocol: "legacy"`），与 Codex 共用后端版本、端口和工作树池。无需单独配置端口或注册项目。
+
+```powershell
+python -B addons/godot_ai_router/install.py --client opencode --dry-run
+python -B addons/godot_ai_router/install.py --client opencode
+opencode debug config
+```
+
+- 默认创建根目录的 `opencode.json`。已有配置时，识别根目录或 `.opencode/` 下的 `opencode.json`、`opencode.jsonc`。若同时存在多份，安装器会停止，避免修改被覆盖的配置。保留其他服务和条目外的注释。
+- 核对 `mcp.servers.godot-ai` 的命令指向 `addons/godot_ai_router/router.py`。迁移同名入口前检查预览，再追加 `--replace`。替换会重写该条目，保留本地服务的环境变量、自定义超时等独立设置。原文件备份在 Git 公共目录的 `godot-ai-router/backups`。配置输出可能包含私密信息，请勿原样公开。
+- `--client all` 只配置 Codex 和 OpenCode。无参数仍只安装 Codex。端口覆盖参数与 Codex 一致。安装后从工作树根目录打开新会话，避免启动命令中的相对路径失效。
+- 首次下载后端可能比第一次模型请求慢。若工具尚未出现，请等待连接完成，再在同一会话中检查。单次 `opencode mcp list --standalone` 可能在服务就绪前退出。以实际调用 `workspace_bind(workspace="main")`、`workspace_status()` 和 `workspace_release()` 的结果为准。省略 `session_id`、`project` 和 `binding_id`。
 
 ## DeepSeek Harness 桌面版
 

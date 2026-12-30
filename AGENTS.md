@@ -9,7 +9,7 @@
 
 按 [Router 使用指南](docs/router/02-Router功能与使用.md)绑定目标工作树。`main` 表示主工作树，槽位填写已认领的 `slot-NN`。核对分支、编辑器 PID 和状态，省略 `session_id`。结束或切换工作树前释放绑定。
 
-- **Codex** 每个线程调用一次 `workspace_bind(workspace="main")`，结束时调用 `workspace_release()`。
+- **Codex 与 OpenCode v2** 每个会话调用一次 `workspace_bind(workspace="main")`，结束时调用 `workspace_release()`。OpenCode 使用项目级 `godot-ai` 入口，按客户端自动传递的会话 ID 分流。
 - **DeepSeek Harness 桌面版** 先用 `workspace_projects()` 核对路径，再调用 `workspace_bind(project="项目名", workspace="main")`。后续调用和释放都传本会话的 `binding_id`。
 - **运行中**（`playing`）可查询游戏、截图或停止游戏。**无场景**（`no_scene`）可用 `scene_open` 打开首个场景。超时先核对实际结果，避免重复写入。
 
@@ -21,5 +21,5 @@
 
 ## 安装与发布
 
-- **修改客户端配置时**，按[安装与升级指南](docs/router/INSTALL.md)验证重复安装无变化。Codex 由 `install.py` 合并项目配置，保留其他 MCP 和用户配置。测试 Harness 安装器时将 `DSH_HOME` 指向临时目录。
+- **修改客户端配置时**，按[安装与升级指南](docs/router/INSTALL.md)验证重复安装无变化。Codex 与 OpenCode v2 由 `install.py` 合并项目配置，保留其他 MCP 和用户配置。测试 Harness 安装器时将 `DSH_HOME` 指向临时目录。
 - **发布时**，保持官方在线更新关闭。用 `script/custom-release.py` 打包，核对 ZIP 中的 `addons/godot_ai/`、`addons/godot_ai_router/` 和 Router 的 `.gdignore`，再在空白项目验证绑定和释放。

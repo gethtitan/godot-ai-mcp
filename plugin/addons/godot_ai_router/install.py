@@ -1,5 +1,7 @@
-"""Install the project-only Codex entry from the unpacked enhanced distribution."""
+"""Install project-local Codex and OpenCode v2 entries."""
 import argparse
+import codecs
+import json
 import os
 import re
 import shutil
@@ -8,6 +10,7 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+import opencode_config
 from editors import editor_binary
 from workspaces import RoutingError, git
 
@@ -100,39 +103,50 @@ def merge(text, section):
     return result
 
 
-def install(root, section, replace=False, dry_run=False):
-    path = root / ".codex/config.toml"
+def plan(root, section, client):
+    path = (root / ".codex/config.toml" if client == "codex"
+            else opencode_config.config_path(root))
     if (path.is_symlink() or path.resolve() != path or
             (path.parent.exists() and path.parent.resolve() != path.parent)):
-        raise ValueError("Refusing to edit a redirected Codex configuration.")
+        raise ValueError(f"Refusing to edit a redirected {client} configuration.")
     original = path.read_bytes() if path.exists() else b""
     old = original.decode("utf-8-sig").replace("\r\n", "\n")
-    new = merge(old, section)
+    if client == "opencode":
+        entry = opencode_config.server(section)
+        new, existing = opencode_config.merge(old, entry)
+        header = "mcp.servers.godot-ai"
+        effective = opencode_config.parse(new)[1]["mcp"]["servers"]["godot-ai"]
+        preview = json.dumps({k: effective[k] for k in entry}, indent=2)
+    else:
+        new = merge(old, section)
+        existing = "godot-ai" in tomllib.loads(old).get("mcp_servers", {})
+        header, preview = HEADER, section
     if old == new:
-        print("Already configured.")
+        print("Already configured:", path)
         return
-    existing = "godot-ai" in tomllib.loads(old).get("mcp_servers", {})
     # Do not log old command arguments or credentials.
-    print("Replace" if existing else "Add", HEADER, "in", path)
-    if existing:
+    print("Replace" if existing else "Add", header, "in", path)
+    if existing and client == "codex":
         previous = tomllib.loads(old)["mcp_servers"]["godot-ai"]
         desired = tomllib.loads(new)["mcp_servers"]["godot-ai"]
         print("Changed keys:", sorted(k for k in previous.keys() | desired.keys()
                                     if previous.get(k) != desired.get(k)))
-    print(section)
-    if dry_run:
-        return
-    if existing and not replace:
-        raise ValueError("Review the proposed entry. Re-run with --replace to migrate.")
+    print(preview)
+    return path, original, new, existing
+
+
+def write_config(root, path, original, new):
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         common = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
         backups = common / "godot-ai-router/backups"
         backups.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=backups, suffix=".toml", delete=False) as backup:
+        with tempfile.NamedTemporaryFile(dir=backups, suffix=path.suffix, delete=False) as backup:
             backup.write(original)
             print("Backup:", backup.name)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+        if original.startswith(codecs.BOM_UTF8):
+            out.write(codecs.BOM_UTF8)
         out.write(new.replace("\n", "\r\n" if b"\r\n" in original else "\n").encode("utf8"))
     temp = Path(out.name)
     try:
@@ -143,8 +157,20 @@ def install(root, section, replace=False, dry_run=False):
         temp.unlink(missing_ok=True)
 
 
+def install(root, section, replace=False, dry_run=False, client="codex"):
+    clients = ("codex", "opencode") if client == "all" else (client,)
+    changes = [change for name in clients if (change := plan(root, section, name))]
+    if dry_run:
+        return
+    if not replace and any(existing for _, _, _, existing in changes):
+        raise ValueError("Review the proposed entry. Re-run with --replace to migrate.")
+    for path, original, new, _ in changes:
+        write_config(root, path, original, new)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--client", choices=("codex", "opencode", "all"), default="codex")
     parser.add_argument("--replace", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--port", type=int)
@@ -165,7 +191,7 @@ def main():
         http, ws = ports()
         section = template(args.port if args.port is not None else http,
                            args.ws_port if args.ws_port is not None else ws)
-        install(ROOT, section, args.replace, args.dry_run)
+        install(ROOT, section, args.replace, args.dry_run, args.client)
     except (RoutingError, OSError, ValueError, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
 

@@ -101,7 +101,8 @@ async def states(lab, native, codex, hub):
     return {"states": ["ready", "no_scene", "playing", "suspended", "ready"], "game_images": 2}
 
 
-async def isolation(lab, native, codex, hub):
+async def isolation(lab, native, codex, hub, opencode):
+    compare(native.catalog, opencode.catalog)
     check(
         {p["project"] for p in (await hub.call("workspace_projects"))["projects"]} == {"a", "b"},
         "Wrong registry",
@@ -114,6 +115,10 @@ async def isolation(lab, native, codex, hub):
     slot = await codex.call("workspace_bind", workspace="slot-01", thread="beta")
     peer = await hub.call("workspace_bind", project="a", workspace="slot-01")
     check(peer["editor_pid"] == slot["editor_pid"], "Shared editor not reused")
+    # Reuse the same IDs as Codex but deliberately reverse the worktrees.
+    for thread, workspace, expected in (("alpha", "slot-01", slot), ("beta", "main", a)):
+        bound = await opencode.call("workspace_bind", workspace=workspace, thread=thread)
+        check(bound["editor_pid"] == expected["editor_pid"], bound)
     other = await hub.call("workspace_bind", project="b", workspace="slot-01")
     main_b = await hub.call("workspace_bind", project="b", workspace="main")
     check(len({x["editor_pid"] for x in (a, slot, other, main_b)}) == 4, "Unexpected PID reuse")
@@ -123,6 +128,8 @@ async def isolation(lab, native, codex, hub):
         (hub, {"binding_id": peer["binding_id"]}, "SlotA"),
         (hub, {"binding_id": other["binding_id"]}, "SlotB"),
         (hub, {"binding_id": main_b["binding_id"]}, "MainB"),
+        (opencode, {}, "SlotA"),
+        (opencode, {"thread": "beta"}, "MainA"),
     ]
 
     async def verify(client, kwargs, label):
@@ -151,11 +158,15 @@ async def isolation(lab, native, codex, hub):
         tree = await native.call("scene_get_hierarchy", session_id=sid)
         markers = [n["name"] for n in tree["nodes"] if n["name"].startswith("Marker")]
         check(markers == (["Marker" + label] if label.startswith("Slot") else []), tree)
+    for client, kwargs, label in targets[5:]:
+        released = await client.call("workspace_release", **kwargs)
+        check(not released["stopped"], label)
+        await client.call("editor_state", fail=True, **kwargs)
     shared = await codex.call("workspace_release", thread="beta")
     check(not shared["stopped"] and shared["remaining"] == 1, shared)
     await verify(*targets[2])
     await codex.call("editor_state", thread="beta", fail=True)
-    for client, kwargs, label in targets[2:]:
+    for client, kwargs, label in targets[2:5]:
         check((await client.call("workspace_release", **kwargs))["stopped"], label)
         await client.call("editor_state", fail=True, **kwargs)
     await verify(*targets[0])
@@ -164,7 +175,7 @@ async def isolation(lab, native, codex, hub):
     git(slot_path, "switch", "--detach", "main")
     await codex.call("workspace_bind", workspace="slot-01", thread="beta", fail=True)
     git(lab.base / "Game B-slots/slot-01", "switch", "--detach", "main")
-    return {"projects": 2, "editors": 4, "bindings": 5, "concurrent_reads": 10}
+    return {"projects": 2, "editors": 4, "bindings": 7, "concurrent_reads": 14}
 
 
 async def recovery(lab, native, codex, hub):

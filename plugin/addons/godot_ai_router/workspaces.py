@@ -19,13 +19,24 @@ class RoutingError(Exception):
 
 def caller(meta):
     # sessionId is shared by parent and children. A turn ID changes on follow-up.
-    nested = meta.get("x-codex-turn-metadata") or {}
+    if not isinstance(meta, dict):
+        raise RoutingError("Invalid MCP metadata.")
+    nested = meta.get("x-codex-turn-metadata", {})
+    if not isinstance(nested, dict):
+        raise RoutingError("Invalid Codex metadata.")
+    if "ai.opencode/sessionID" in meta:
+        if "threadId" in meta or "thread_id" in nested:
+            raise RoutingError("Conflicting OpenCode and Codex identifiers.")
+        session = meta["ai.opencode/sessionID"]
+        if not isinstance(session, str) or not session.strip():
+            raise RoutingError("Invalid OpenCode sessionID.")
+        return "opencode:" + session
     top, inner = meta.get("threadId"), nested.get("thread_id")
     if top and inner and top != inner:
         raise RoutingError("Conflicting Codex thread identifiers")
     thread = top or inner
-    if not isinstance(thread, str) or not thread.strip():
-        raise RoutingError("Missing Codex threadId. Cannot choose a workspace safely.")
+    if not isinstance(thread, str) or not thread.strip() or thread.startswith("opencode:"):
+        raise RoutingError("Expected a Codex threadId or ai.opencode/sessionID.")
     return thread
 
 

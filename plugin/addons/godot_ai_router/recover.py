@@ -1,15 +1,32 @@
-"""Operator-only recovery when the original Codex thread cannot run workspace_release."""
+"""Operator recovery when the original conversation cannot run workspace_release."""
 
 import argparse
 import asyncio
 import tomllib
 from pathlib import Path
 
+import opencode_config
 from editors import Editor
 from transport import Attach
 from workspaces import Pool, RoutingError
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def backend_command(root, thread):
+    try:
+        if thread.startswith("opencode:"):
+            path = opencode_config.config_path(root)
+            _, config = opencode_config.parse(path.read_text(encoding="utf-8-sig"))
+            args = config["mcp"]["servers"]["godot-ai"]["command"]
+        else:
+            config = tomllib.loads((root / ".codex/config.toml").read_text(encoding="utf-8-sig"))
+            args = config["mcp_servers"]["godot-ai"]["args"]
+        if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
+            raise ValueError("Expected command arguments")
+        return args[args.index("uvx") :]
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        raise RoutingError("Check the original project's godot-ai configuration.") from exc
 
 
 async def recover(pool, thread, branch):
@@ -26,9 +43,7 @@ async def recover(pool, thread, branch):
             current = None
         stopped = False
         if current == lease and not pool.peers(thread, lease):
-            config = tomllib.loads((ROOT / ".codex/config.toml").read_text(encoding="utf-8"))
-            args = config["mcp_servers"]["godot-ai"]["args"]
-            backend = Attach(args[args.index("uvx") :])
+            backend = Attach(backend_command(ROOT, thread))
             await backend.start()
             try:
                 await backend.request(

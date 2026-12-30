@@ -31,14 +31,14 @@ LOCAL = [
         {"workspace": {"type": "string", "description": "main or the assigned slot-NN"}},
     ),
     local_tool(
-        "workspace_status", "Check this thread's workspace and editor without starting one."
+        "workspace_status", "Check this conversation's workspace and editor without starting one."
     ),
     local_tool(
         "workspace_restart", "Restart only a router-owned headless editor after a preload change."
     ),
     local_tool(
         "workspace_release",
-        "Unbind this thread. Quit the managed editor only after the last release.",
+        "Unbind this conversation. Quit the managed editor only after the last release.",
     ),
 ]
 LOCAL_NAMES = {t["name"] for t in LOCAL}
@@ -93,7 +93,7 @@ class Router:
                 "protocolVersion": hello["protocolVersion"],
                 "capabilities": {"tools": {"listChanged": True}},
                 "serverInfo": {"name": "Godot AI Router", "version": "1.0"},
-                "instructions": "Call workspace_bind once per thread. Omit session_id. "
+                "instructions": "Call workspace_bind once per conversation. Omit session_id. "
                 "Release before returning a slot.",
             }
         if method == "ping":
@@ -139,7 +139,7 @@ class Router:
             if name in ("workspace_release", "workspace_status"):
                 return result({"bound": False})
             raise RoutingError(
-                "Unbound thread. Call workspace_bind(workspace='main' or 'slot-NN') first."
+                "Unbound conversation. Call workspace_bind(workspace='main' or 'slot-NN') first."
             )
         else:
             target = binding.name

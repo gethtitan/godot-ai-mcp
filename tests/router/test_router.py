@@ -63,6 +63,19 @@ class SafetyTests(unittest.TestCase):
                 caller(meta)
         self.assertEqual(caller({"x-codex-turn-metadata": {"thread_id": "a"}}), "a")
 
+    def test_opencode_session_is_distinct_and_unambiguous(self):
+        key = "ai.opencode/sessionID"
+        self.assertEqual(caller({key: "alpha", "progressToken": 1}), "opencode:alpha")
+        self.assertNotEqual(caller({key: "alpha"}), caller({"threadId": "alpha"}))
+        for meta in (
+            {key: None}, {key: " "}, {key: 1}, {"threadId": "opencode:alpha"},
+            {key: "alpha", "threadId": "alpha"},
+            {key: "alpha", "x-codex-turn-metadata": {"thread_id": "alpha"}},
+            {"x-codex-turn-metadata": "invalid"},
+        ):
+            with self.subTest(meta=meta), self.assertRaises(RoutingError):
+                caller(meta)
+
     def test_exact_path_only(self):
         path = Path.cwd()
         other = dict(session(path.parent), is_active=True)

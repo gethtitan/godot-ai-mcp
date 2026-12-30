@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import json
 import sys
 import time
 
@@ -20,6 +21,12 @@ class Client:
         cmd = lab.backend
         if kind == "codex":
             cmd = [sys.executable, "-B", lab.a / "addons/godot_ai_router/router.py", *cmd]
+        elif kind == "opencode":
+            cfg = json.loads((lab.a / "opencode.json").read_bytes())
+            entry = cfg["mcp"]["servers"]["godot-ai"]
+            check(entry["protocol"] == "legacy", "Expected legacy OpenCode handshake")
+            cmd = entry["command"]
+            cmd[2] = lab.a / cmd[2]
         elif kind == "hub":
             cmd = [sys.executable, "-B", ROUTER / "project_hub.py", lab.registry, *cmd]
         self.conn = Attach(cmd)
@@ -31,7 +38,7 @@ class Client:
         await self.conn.request(
             "initialize",
             dict(
-                protocolVersion="2025-03-26",
+                protocolVersion="2025-11-25" if self.kind == "opencode" else "2025-03-26",
                 clientInfo={"name": "enhanced-lab", "version": "1"},
                 capabilities={},
             ),
@@ -53,6 +60,8 @@ class Client:
         params = {"name": name, "arguments": args}
         if self.kind == "codex":
             params["_meta"] = {"threadId": thread}
+        elif self.kind == "opencode":
+            params["_meta"] = {"ai.opencode/sessionID": thread}
         start = time.monotonic()
         reply = await self.conn.request("tools/call", params, 115)
         elapsed = round(time.monotonic() - start, 2)
