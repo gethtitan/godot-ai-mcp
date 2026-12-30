@@ -25,4 +25,3 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("workspace_bind", response["instructions"])
             if isinstance(entry, ProjectHub):
                 self.assertEqual(response["instructions"], INSTRUCTIONS)
-
