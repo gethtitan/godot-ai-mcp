@@ -36,6 +36,7 @@ for line in sys.stdin:
         result = {"structuredContent": {
             "nodes": (root / "nodes.txt").read_text(encoding="utf-8").splitlines(),
             "session_id": params["arguments"]["session_id"]}, "isError": False}
+    result["resultType"] = "complete"
     print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
 '''
 

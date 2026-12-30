@@ -7,6 +7,10 @@ reading. Release engineering: [docs/releasing.md](releasing.md).
 
 ## Unreleased
 
+- Reject missing or invalid MCP result types before recording a successful
+  response. Router and ProjectHub now release request IDs even when the caller
+  cancels before the handler starts.
+
 - Preserve request-scoped progress through ProjectHub without trusting caller
   identity metadata. Harness backend upgrades now list every registered project
   requiring explicit re-registration and confirm each project's backend path.

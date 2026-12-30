@@ -47,6 +47,7 @@ LOCAL_NAMES = {t["name"] for t in LOCAL}
 
 def result(data, error=False):
     return {
+        "resultType": "complete",
         "content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}],
         "isError": error,
         "structuredContent": data,
@@ -95,7 +96,7 @@ class Router:
                 "Release before returning a slot.",
             }
         if method == "ping":
-            return {}
+            return {"resultType": "complete"}
         if method == "tools/list":
             page = await self.upstream.request(method, params)
             remote = catalog(page["tools"])

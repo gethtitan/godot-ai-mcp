@@ -301,9 +301,10 @@ async def test_inheritance_rejects_broken_base_without_dialog(tmp_path: Path, mo
             _assert_immediate_base(project / DERIVED.removeprefix("res://"), BASE)
 
 
+@pytest.mark.parametrize("cached_base", [False, True])
 @pytest.mark.parametrize("as_key", [False, True])
 async def test_inheritance_preserves_scene_pinned_edit_after_save_all(
-    tmp_path: Path, monkeypatch, as_key: bool
+    tmp_path: Path, monkeypatch, as_key: bool, cached_base: bool
 ) -> None:
     godot = godot_bin_or_skip()
     _isolate_editor(monkeypatch, tmp_path / "profile", godot)
@@ -331,8 +332,9 @@ async def test_inheritance_preserves_scene_pinned_edit_after_save_all(
             await _open(tool, LEVEL)
             tabs = await tool("scene_manage", op="get_roots")
             assert tabs["scenes"] == [LEVEL], tabs
-            initial = await _probe_scene_edit(project, session)
-            assert initial["cached_shape"] and not initial["cached_base"], initial
+            cache_action = "retain_base" if cached_base else "evict_base"
+            initial = await _probe_scene_edit(project, session, cache_action)
+            assert initial["cached_shape"] and initial["cached_base"] is cached_base, initial
             assert not initial["global_has_undo"] and not initial["global_has_redo"], initial
             assert initial["shape_size"] == [20, 30], initial
 
@@ -342,6 +344,10 @@ async def test_inheritance_preserves_scene_pinned_edit_after_save_all(
 
             # Save All writes Level, but the live shape belongs to the closed Base.
             saved = await _probe_scene_edit(project, session, "save_all")
+            if not cached_base and saved["cached_base"]:
+                # Save All can reload Base. Check the edit before restoring the cold fixture.
+                assert saved == {**edited, "dirty": [], "cached_base": True}
+                saved = await _probe_scene_edit(project, session, "evict_base")
             assert saved == {**edited, "dirty": []}
             saved_level = level.read_bytes()
             assert base.read_bytes() == original_base and b"RectangleShape2D" not in saved_level
@@ -356,8 +362,9 @@ async def test_inheritance_preserves_scene_pinned_edit_after_save_all(
                 assert not derived.exists()
 
 
+@pytest.mark.parametrize("cached_base", [False, True])
 async def test_inheritance_refuses_global_and_unrelated_scene_edits(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch, cached_base: bool
 ) -> None:
     godot = godot_bin_or_skip()
     _isolate_editor(monkeypatch, tmp_path / "profile", godot)
@@ -382,10 +389,11 @@ async def test_inheritance_refuses_global_and_unrelated_scene_edits(
             await _open(tool, LEVEL)
             tabs = await tool("scene_manage", op="get_roots")
             assert tabs["scenes"] == [LEVEL], tabs
-            initial = await _probe_scene_edit(project, author)
+            cache_action = "retain_base" if cached_base else "evict_base"
+            initial = await _probe_scene_edit(project, author, cache_action)
             assert initial["dirty"] == [] and initial["shape_size"] == [20, 30], initial
             assert initial["shape_path"] == f"{CLOSED_BASE}::RectangleShape2D_base", initial
-            assert initial["cached_shape"] and not initial["cached_base"], initial
+            assert initial["cached_shape"] and initial["cached_base"] is cached_base, initial
             assert initial["uses_global_history"] and not initial["global_has_undo"], initial
 
             edited = await _probe_scene_edit(project, author, "edit_shape")

@@ -2,6 +2,9 @@
 extends "res://addons/test_ports/ports.gd"
 
 
+var _level_base: PackedScene
+
+
 func _process(_delta: float) -> void:
 	const REQUEST := "res://.scene-edit-request"
 	if not FileAccess.file_exists(REQUEST):
@@ -13,6 +16,14 @@ func _process(_delta: float) -> void:
 	var shape := collider.shape as RectangleShape2D
 	if collider.has_meta("shape_index"):
 		shape = collider.get_meta("shape_index").keys()[0]
+	# Godot 4.8 can retain the packed scene even when only Level is open.
+	# Control its cache entry independently of the live embedded shape.
+	if action == "retain_base":
+		_level_base = load("res://Base.tscn")
+	elif action == "evict_base":
+		var base := ResourceLoader.get_cached_ref("res://Base.tscn")
+		if base != null:
+			base.resource_path = ""
 	var undo := get_undo_redo()
 	var history := undo.get_history_undo_redo(EditorUndoRedoManager.GLOBAL_HISTORY)
 	if action == "edit_shape" or action == "edit_shape_in_level":

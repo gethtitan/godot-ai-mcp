@@ -37,7 +37,11 @@ async def main():
             progress(99)
             raise
         progress(1)
-        return {"content": [], "structuredContent": {"label": args.get("label")}}
+        return {
+            "resultType": "complete",
+            "content": [],
+            "structuredContent": {"label": args.get("label")},
+        }
 
     await serve(handle)
 

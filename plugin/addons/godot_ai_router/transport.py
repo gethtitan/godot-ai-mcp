@@ -22,6 +22,20 @@ class ProtocolError(Exception):
         super().__init__(error.get("message", "Upstream protocol error"))
 
 
+def _request_params(params):
+    return {
+        **params,
+        "_meta": {**params.get("_meta", {}), VERSION_KEY: VERSION, CAPABILITIES_KEY: {}},
+    }
+
+
+def _complete_result(message):
+    result = message.get("result")
+    if not isinstance(result, dict) or result.get("resultType") != "complete":
+        raise RoutingError("Invalid upstream MCP resultType. Expected 'complete'.")
+    return result
+
+
 def emit(message):
     sys.stdout.buffer.write(json.dumps(message, ensure_ascii=False).encode() + b"\n")
     sys.stdout.buffer.flush()
@@ -109,12 +123,7 @@ class Attach:
         key = next(self.ids)
         future = self.pending[key] = asyncio.get_running_loop().create_future()
         try:
-            params = dict(params)
-            params["_meta"] = {
-                **params.get("_meta", {}),
-                VERSION_KEY: VERSION,
-                CAPABILITIES_KEY: {},
-            }
+            params = _request_params(params)
             progress_token = params["_meta"].get("progressToken")
             if type(progress_token) in (str, int):
                 self.progress_tokens[key] = progress_token
@@ -123,13 +132,14 @@ class Attach:
             msg = await asyncio.wait_for(future, timeout)
             if "error" in msg:
                 raise ProtocolError(msg["error"])
+            result = _complete_result(msg)
             boundary = (
                 "client-router"
                 if any(str(arg).endswith(("router.py", "project_hub.py")) for arg in self.command)
                 else "router-attach"
             )
             record(boundary, method, params["_meta"][VERSION_KEY], "complete")
-            return msg["result"]
+            return result
         except (TimeoutError, asyncio.CancelledError):
             self.send({"method": "notifications/cancelled", "params": {"requestId": key}})
             raise
@@ -145,21 +155,21 @@ class Attach:
         key = next(self.ids)
         queue = asyncio.Queue(maxsize=128)
         self.subscriptions[key] = queue
-        params = dict(params)
-        params["_meta"] = {
-            **params.get("_meta", {}), VERSION_KEY: VERSION, CAPABILITIES_KEY: {},
-        }
-        self.send({"id": key, "method": "subscriptions/listen", "params": params})
         try:
+            self.send(
+                {"id": key, "method": "subscriptions/listen", "params": _request_params(params)}
+            )
             while True:
                 message = await queue.get()
                 if isinstance(message, Exception):
                     raise message
                 if "error" in message:
                     raise ProtocolError(message["error"])
-                yield message
                 if "result" in message:
+                    _complete_result(message)
+                    yield message
                     return
+                yield message
         finally:
             self.subscriptions.pop(key, None)
             self.send({"method": "notifications/cancelled", "params": {"requestId": key}})
@@ -234,7 +244,6 @@ async def serve(handler):
                     await stream.aclose()
                 return
             result = await handler(method, params)
-            result = {**result, "resultType": "complete"}
             emit({"jsonrpc": "2.0", "id": key, "result": result})
         except ProtocolError as exc:
             emit({"jsonrpc": "2.0", "id": key, "error": exc.error})
@@ -249,7 +258,9 @@ async def serve(handler):
                     },
                 }
             )
-        finally:
+
+    def forget(key, task):
+        if tasks.get(key) is task:
             tasks.pop(key, None)
 
     threading.Thread(target=read_input, daemon=True).start()
@@ -273,12 +284,14 @@ async def serve(handler):
                 task.cancel()
         elif "id" in msg:
             key = msg["id"]
-            if type(key) not in (str, int) or key in tasks:
+            if type(key) not in (str, int) or (key in tasks and not tasks[key].done()):
                 emit({"jsonrpc": "2.0", "id": None, "error": {
                     "code": -32600, "message": "Invalid or already active request ID",
                 }})
                 continue
-            tasks[key] = asyncio.create_task(reply(key, method, params))
+            task = tasks[key] = asyncio.create_task(reply(key, method, params))
+            # A cancellation before reply's first step never enters its try/finally.
+            task.add_done_callback(lambda done, key=key: forget(key, done))
     pending = list(tasks.values())
     for task in pending:
         task.cancel()
