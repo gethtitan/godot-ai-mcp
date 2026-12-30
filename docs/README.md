@@ -1,24 +1,35 @@
-# Godot AI 增强版 · Codex 和 DeepSeek Harness 工作树路由
+# Godot AI 增强版 · Codex、OpenCode v2 和 DeepSeek Harness
 
-[下载增强版源码 ZIP](https://github.com/gethtitan/godot-ai-mcp/archive/refs/heads/enhanced.zip) · [首次安装](router/INSTALL.md#准备项目) · [Codex](router/INSTALL.md#codex-项目级配置) · [DeepSeek Harness 桌面版](router/INSTALL.md#deepseek-harness-桌面版)
+[下载 enhanced 源码 ZIP](https://github.com/gethtitan/godot-ai-mcp/archive/refs/heads/enhanced.zip) · [首次安装](router/INSTALL.md#快速上手) · [升级与连接排查](router/INSTALL.md#协议升级与连接排查) · [Router 使用指南](router/02-Router功能与使用.md)
 
-本仓库的 `enhanced` 分支在官方插件旁增加了 [Godot AI Router](../plugin/addons/godot_ai_router/README.md)。每个 Codex 线程绑定自己的 Git 工作树，多个 Agent 可并行操作不同的 Godot 编辑器，共用一个 MCP 后端。
+在 Windows 上使用 Godot 4.8 时，[Godot AI Router](../plugin/addons/godot_ai_router/README.md) 可以把不同会话绑定到各自的 Git 工作树。多个 Agent 能共用一个 Python 后端，同时操作不同的 Godot 编辑器。
 
-- **Harness 桌面版**。使用[用户级多项目入口](router/INSTALL.md#deepseek-harness-桌面版)，按项目和工作树绑定，各会话使用独立的 `binding_id`。下方示例适用于 Codex。
-- **自动找槽位**。按 Git 登记信息识别 `slot-01` 等槽位，支持增加槽位和自定义路径。只有主工作树时用 `main`。
-- **按需启动和释放**。复用已有编辑器，缺失时启动无头编辑器。最后一个绑定释放后关闭托管编辑器，保留用户打开的窗口。
-- **减少重复查询**。缓存托管会话，后台刷新，闲置后暂停。长测试等待独立游戏进程时仍可维持 MCP 连接。
-- **项目独立配置**。安装脚本管理项目级 Codex 配置。增强版关闭官方在线更新，配套安装两个目录后不会自动改写 Codex 用户配置。
+**增强版全链路仅支持 MCP `2026-07-28`。** 客户端、Router 或 ProjectHub、Attach 和 Python 后端都必须支持该版本。旧版握手会被拒绝，连接失败时不会自动降级。升级时请同时更新两个插件目录、安装匹配的本地后端并重新生成客户端配置。旧的 PyPI `godot-ai==4.6.2` 后端无法用于新版链路。
 
-[安装与升级](router/INSTALL.md) · [增强版测试清单](router/testing/README.md) · [Router 使用和排障](router/02-Router功能与使用.md) · [开发方案](router/01-增强版开发方案.md) · [Godot 4.8 撤销问题 #1](https://github.com/gethtitan/godot-ai-mcp/issues/1)
+## 选择客户端
+
+| 客户端 | 安装与启动 | 工作树绑定 |
+| --- | --- | --- |
+| [Codex](router/INSTALL.md#codex-项目级配置) | 项目级安装。实测 CLI 0.178.0 需用 `codex --enable mcp_2026_07_28` 启动 | 按线程绑定 |
+| [OpenCode v2](router/INSTALL.md#opencode-v2-项目级配置) | 安装时加 `--client opencode`，同时配置 Codex 则用 `--client all`。安装器将 `protocol` 固定为 `"2026-07-28"` | 按 OpenCode 会话绑定 |
+| [DeepSeek Harness 桌面版](router/INSTALL.md#deepseek-harness-桌面版) | 每个 Windows 用户安装一次 ProjectHub，再逐个登记项目 | 先用 `workspace_projects()` 核对项目，绑定时指定 `project` 和 `workspace`，后续调用及释放都传入返回的 `binding_id` |
+
+## 验证工作树绑定
+
+Codex 和 OpenCode v2 安装后，从项目根目录打开新会话。主工作树用 `main`，已认领的槽位用 `slot-01` 等名称。每个会话绑定一次，核对分支、编辑器 PID 和状态后再操作，省略 `session_id`。
 
 ```text
 workspace_bind(workspace="main")
-editor_manage(op="state")
+workspace_status()
+editor_state()
 workspace_release()
 ```
 
-以下为上游说明。使用增强版时请按上方指南操作，跳过官方安装与更新步骤。
+Router 优先复用已有编辑器，必要时启动无头编辑器。最后一个绑定释放后，Router 只关闭自己托管的编辑器。切换工作树前请先释放绑定。
+
+[增强版测试清单](router/testing/README.md) · [真实 CLI 验收范围](router/testing/mcp2026-candidate.md) · [开发方案](router/01-增强版开发方案.md) · [Godot 4.8 撤销问题 #1](https://github.com/gethtitan/godot-ai-mcp/issues/1)
+
+以下为上游说明。增强版已关闭官方在线更新，请按上方的[安装与升级指南](router/INSTALL.md)操作，跳过下方的官方安装和更新步骤。
 
 ---
 
