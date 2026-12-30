@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugin/addons/godo
 import opencode_config
 from desktop import configure, merge_profile, register
 from editors import editor_binary
-from install import install, template
+from install import install, template, validate_backend
 from recover import backend_command
 from workspaces import Pool, RoutingError
 
@@ -110,6 +110,14 @@ class Distribution(unittest.TestCase):
         self.assertEqual(json.loads(path.read_bytes()), {})
 
     def test_desktop_backend_upgrade_requires_each_project_to_be_registered_again(self):
+        python = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        if not python.is_file():
+            python = Path(sys.executable)
+        try:
+            validate_backend(python)
+        except ValueError as exc:
+            self.skipTest(f"Install the candidate backend into this slot's .venv: {exc}")
+        backend_python = str(python.resolve())
         home = self.root.parent / "isolated-dsh"
         profile = home / "profiles/desktop/cordis.patch.yml"
         profile.parent.mkdir(parents=True)
@@ -134,7 +142,7 @@ class Distribution(unittest.TestCase):
         script = self.root / "addons/godot_ai_router/desktop.py"
 
         def run(*args):
-            done = subprocess.run([sys.executable, "-B", str(script), *args],
+            done = subprocess.run([backend_python, "-B", str(script), *args],
                                   env={**os.environ, "DSH_HOME": str(home),
                                        "GODOT_AI_EDITOR": str(editor_binary())},
                                   capture_output=True, text=True, timeout=40)
@@ -142,7 +150,7 @@ class Distribution(unittest.TestCase):
             return done.stdout
 
         before = (projects["second"] / ".godot/godot-ai/backend.json").read_bytes()
-        output = run("install", "--backend-python", sys.executable)
+        output = run("install", "--backend-python", backend_python)
         for name, root in {**projects, "untrusted": untrusted}.items():
             self.assertIn(f"Re-register project: {name}", output)
             self.assertIn(str(root), output)
@@ -153,12 +161,12 @@ class Distribution(unittest.TestCase):
             self.assertIn(f"Verified editor backend: {name}", output)
             backend = root / ".godot/godot-ai/backend.json"
             self.assertEqual(json.loads(backend.read_text(encoding="utf8")), {
-                "protocol": "2026-07-28", "python": str(Path(sys.executable).resolve()),
+                "protocol": "2026-07-28", "python": backend_python,
             })
         managed = [profile, registry, home / "godot-ai-router/backend.json",
                    *(root / ".godot/godot-ai/backend.json" for root in projects.values())]
         snapshot = [path.read_bytes() for path in managed]
-        run("install", "--backend-python", sys.executable)
+        run("install", "--backend-python", backend_python)
         self.assertEqual([path.read_bytes() for path in managed], snapshot)
         self.assertFalse(untrusted.exists())
 
