@@ -25,7 +25,8 @@ class Client:
         elif kind == "opencode":
             cfg = json.loads((lab.a / "opencode.json").read_bytes())
             entry = cfg["mcp"]["servers"]["godot-ai"]
-            check(entry["protocol"] == "legacy", "Expected legacy OpenCode handshake")
+            # The simulator always sends modern requests. The installer migration
+            # has a separate gate; this suite exercises its generated command.
             cmd = entry["command"]
             cmd[2] = lab.a / cmd[2]
             if os.environ.get("GODOT_AI_TEST_LOCAL_BACKEND") == "1":

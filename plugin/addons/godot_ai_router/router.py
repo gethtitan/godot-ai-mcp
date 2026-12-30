@@ -72,11 +72,12 @@ def catalog(tools):
 
 
 class Router:
-    def __init__(self, pool, upstream):
+    def __init__(self, pool, upstream, *, identity_namespace=""):
         self.pool = pool
         self.upstream = upstream
         self.cache = SessionCache(pool, upstream)
         self.allowed = set()
+        self.identity_namespace = identity_namespace
 
     async def handle(self, method, params):
         if method == "server/discover":
@@ -120,7 +121,7 @@ class Router:
         if name == "session_manage" and args.get("op") == "list":
             self.cache.clear()
             return await self.upstream.call(name, args, meta)
-        thread = caller(meta)
+        thread = self.identity_namespace + caller(meta)
         binding = self.pool.lookup(thread)
         if name == "workspace_bind":
             target = args.get("workspace")
