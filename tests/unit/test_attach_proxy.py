@@ -638,7 +638,7 @@ def test_create_attach_proxy_wires_fresh_client_provider_and_outer_middleware(
             captured["factory"] = httpx_client_factory
 
     class FakeClient:
-        def __init__(self, transport, *, mode, timeout, init_timeout) -> None:
+        def __init__(self, transport, *, mode, timeout, init_timeout, **kwargs) -> None:
             captured["transport"] = transport
             captured["mode"] = mode
             captured["timeout"] = timeout
@@ -667,9 +667,9 @@ def test_create_attach_proxy_wires_fresh_client_provider_and_outer_middleware(
     assert isinstance(captured["factory"], partial)
     assert captured["factory"].func is proxy_module._http_client_factory
     assert captured["timeout"] is None
-    assert captured["mode"] == "legacy"
+    assert captured["mode"] == "2026-07-28"
     assert captured["init_timeout"] == proxy_module.DEFAULT_INIT_TIMEOUT_SECONDS
-    assert isinstance(proxy.middleware[0], AttachRecoveryMiddleware)
+    assert any(isinstance(middleware, AttachRecoveryMiddleware) for middleware in proxy.middleware)
 
 
 async def test_generic_request_delegates_tools_call_to_specialized_hook() -> None:
@@ -1125,9 +1125,7 @@ async def test_backend_monitor_counts_observer_exceptions() -> None:
 
 @pytest.mark.parametrize("wrapped", [False, True])
 async def test_sdk_sse_closure_is_unknown_without_replay(wrapped: bool) -> None:
-    failure: BaseException = MCPError(
-        CONNECTION_CLOSED, "SSE stream ended without a response"
-    )
+    failure: BaseException = MCPError(CONNECTION_CLOSED, "SSE stream ended without a response")
     if wrapped:
         failure = ExceptionGroup("downstream", [failure])
     calls = 0

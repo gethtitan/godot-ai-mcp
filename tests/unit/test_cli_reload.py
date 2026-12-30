@@ -28,7 +28,7 @@ def _transport_capabilities(monkeypatch):
 PINNED_STREAMABLE_HTTP_KWARGS = {
     "path": "/mcp",
     "json_response": False,
-    "stateless_http": False,
+    "stateless_http": True,
     "host_origin_protection": False,
 }
 
@@ -320,19 +320,17 @@ def test_main_widens_http_bind_only_when_allow_host_set(monkeypatch):
     assert [call["host"] for call in server.run_calls] == ["0.0.0.0"]
 
 
-@pytest.mark.parametrize("transport", ["streamable-http", "sse"])
+@pytest.mark.parametrize("transport", ["streamable-http"])
 def test_main_does_not_widen_bind_without_allow_host(monkeypatch, transport):
     server = StubServer(app=None)
     monkeypatch.setattr("godot_ai.server.create_server", lambda **kw: server)
 
     http_port, ws_port = 8123, 9555
-    godot_ai.main(
-        ["--transport", transport, "--port", str(http_port), "--ws-port", str(ws_port)]
-    )
+    godot_ai.main(["--transport", transport, "--port", str(http_port), "--ws-port", str(ws_port)])
     assert [call["host"] for call in server.run_calls] == ["127.0.0.1"]
 
 
-@pytest.mark.parametrize("transport", ["streamable-http", "sse"])
+@pytest.mark.parametrize("transport", ["streamable-http"])
 def test_fastmcp_env_cannot_move_bind_or_transport_settings(monkeypatch, transport):
     """#1316: FASTMCP_HOST=0.0.0.0 (left over from another FastMCP project)
     must not move the HTTP bind off loopback, and the other FASTMCP_*
@@ -365,15 +363,13 @@ def test_fastmcp_env_cannot_move_bind_or_transport_settings(monkeypatch, transpo
     assert preflight_hosts == ["127.0.0.1", "127.0.0.1"]
     [call] = server.run_calls
     assert call["host"] == "127.0.0.1"
-    assert call["path"] == ("/sse" if transport == "sse" else "/mcp")
+    assert call["path"] == "/mcp"
     assert call["json_response"] is False
-    assert call["stateless_http"] is False
+    assert call["stateless_http"] is True
     assert call["host_origin_protection"] is False
 
 
-@pytest.mark.parametrize(
-    ("transport", "path"), [("streamable-http", "/mcp"), ("http", "/mcp"), ("sse", "/sse")]
-)
+@pytest.mark.parametrize(("transport", "path"), [("streamable-http", "/mcp"), ("http", "/mcp")])
 def test_http_app_pins_transport_settings_left_unset(monkeypatch, transport, path):
     """#1316: create_app() (the reload factory) and embedders call http_app()
     without these options, so FastMCP would read them from FASTMCP_* env.
@@ -397,7 +393,7 @@ def test_http_app_pins_transport_settings_left_unset(monkeypatch, transport, pat
 
     for kwargs in seen:
         assert kwargs["path"] == path
-        assert kwargs["stateless_http"] is False
+        assert kwargs["stateless_http"] is True
         assert kwargs["host_origin_protection"] is False
     assert [kwargs["json_response"] for kwargs in seen] == [False, False, True]
 
@@ -407,7 +403,7 @@ def test_http_app_pins_transport_settings_left_unset(monkeypatch, transport, pat
     server.http_app("/custom", transport=transport)
     [kwargs] = seen
     assert "path" not in kwargs
-    assert kwargs["stateless_http"] is False
+    assert kwargs["stateless_http"] is True
     assert kwargs["json_response"] is False
 
 
@@ -602,7 +598,7 @@ def test_run_with_reload_rejects_non_http_transport():
         )
 
 
-@pytest.mark.parametrize("transport", ["sse", "streamable-http"])
+@pytest.mark.parametrize("transport", ["streamable-http"])
 @pytest.mark.parametrize("reload", [False, True])
 def test_windows_ipv6_rejection_reaches_startup_report(monkeypatch, transport, reload):
     from godot_ai import runtime_info
@@ -610,7 +606,8 @@ def test_windows_ipv6_rejection_reaches_startup_report(monkeypatch, transport, r
 
     reported = []
     monkeypatch.setattr(
-        origin_guard, "bind_host_for_networks",
+        origin_guard,
+        "bind_host_for_networks",
         partial(origin_guard.bind_host_for_networks, platform="win32"),
     )
     monkeypatch.setattr(runtime_info, "install_startup_report", lambda _path: None)
@@ -625,7 +622,7 @@ def test_windows_ipv6_rejection_reaches_startup_report(monkeypatch, transport, r
     assert "#1072" in str(reported[0])
 
 
-@pytest.mark.parametrize("transport", ["streamable-http", "sse"])
+@pytest.mark.parametrize("transport", ["streamable-http"])
 def test_main_arms_listener_exit_for_a_served_http_transport(monkeypatch, transport):
     server = StubServer(app=None)
     calls: dict[str, object] = {}
@@ -637,9 +634,7 @@ def test_main_arms_listener_exit_for_a_served_http_transport(monkeypatch, transp
     monkeypatch.setattr("godot_ai.server.create_server", fake_create_server)
 
     http_port, ws_port = 8123, 9555
-    godot_ai.main(
-        ["--transport", transport, "--port", str(http_port), "--ws-port", str(ws_port)]
-    )
+    godot_ai.main(["--transport", transport, "--port", str(http_port), "--ws-port", str(ws_port)])
 
     assert calls["exit_on_listener_loss"] is True
 
@@ -660,3 +655,8 @@ def test_reload_factory_never_arms_listener_exit(monkeypatch):
     asgi.create_app()
 
     assert calls.get("exit_on_listener_loss") is None, "the default must stay off"
+
+
+def test_cli_rejects_retired_sse_transport():
+    with pytest.raises(SystemExit):
+        godot_ai.main(["--transport", "sse"])

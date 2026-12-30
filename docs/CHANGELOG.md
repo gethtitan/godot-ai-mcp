@@ -10,6 +10,11 @@ reading. Release engineering: [docs/releasing.md](releasing.md).
 - Forward request-scoped long-test progress through Attach and Router; ignore
   late progress after cancellation. Cancelling ends the wait and does not
   claim to undo an editor operation that may already be executing.
+- Enforce modern request metadata and HTTP routing headers before execution,
+  including custom MCP paths. Retire legacy SSE endpoints and MCP session
+  diagnostics, report unsupported backends explicitly, and reserve separate
+  bounded capacity for subscriptions and ordinary HTTP requests.
+
 - Reject conflicting or malformed conversation identities before selecting an
   editor, and reserve ProjectHub binding identities so other client routes
   cannot release them. The isolation lab records seven concurrent client

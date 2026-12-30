@@ -139,19 +139,27 @@ async def serve(handler):
 
     async def reply(key, method, params):
         try:
-            meta = params.get("_meta") or {}
-            if meta.get(VERSION_KEY) != VERSION or CAPABILITIES_KEY not in meta:
-                emit(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": key,
-                        "error": {
-                            "code": -32022 if VERSION_KEY in meta else -32602,
-                            "message": "Every request requires MCP 2026-07-28 version "
-                            "and clientCapabilities metadata.",
-                        },
-                    }
-                )
+            meta = params.get("_meta") if isinstance(params, dict) else None
+            error = None
+            if (
+                not isinstance(meta, dict)
+                or not isinstance(meta.get(VERSION_KEY), str)
+                or not isinstance(meta.get(CAPABILITIES_KEY), dict)
+            ):
+                error = {
+                    "code": -32602,
+                    "message": "Every request requires MCP 2026-07-28 version "
+                    "and object clientCapabilities metadata.",
+                }
+            elif meta[VERSION_KEY] != VERSION:
+                error = {
+                    "code": -32022,
+                    "message": "Upgrade the client to MCP 2026-07-28; "
+                    "legacy negotiation is unsupported.",
+                    "data": {"supported": [VERSION], "requested": meta[VERSION_KEY]},
+                }
+            if error is not None:
+                emit({"jsonrpc": "2.0", "id": key, "error": error})
                 return
             result = await handler(method, params)
             result = {**result, "resultType": "complete"}
