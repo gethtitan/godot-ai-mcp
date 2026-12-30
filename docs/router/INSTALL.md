@@ -10,7 +10,7 @@
 
 1. [下载 enhanced 源码 ZIP](https://github.com/gethtitan/godot-ai-mcp/archive/refs/heads/enhanced.zip)，解压后打开 `plugin/addons/`。
 2. 把 `godot_ai` 和 `godot_ai_router` 两个文件夹完整复制到游戏项目的 `addons/` 下，保留 `.gdignore`。已有旧版请先看[升级和回退](#升级和回退)。
-3. 在 Godot 的「项目设置 → 插件」中只需启用 **Godot AI**，然后打开并保存一个场景。
+3. 先完成下方的本地后端和客户端安装，再在 Godot 的「项目设置 → 插件」中启用 **Godot AI**，然后打开并保存一个场景。
 
 ### 2. 安装匹配的本地 Python 后端
 
@@ -24,6 +24,8 @@ $backend = "D:\Tools\godot-ai-2026\Scripts\python.exe"
 
 候选发布若提供 wheel，最后一个参数改为该 wheel 的完整路径。不要将后端环境建立在源码的临时工作树中。安装器的 `--backend-python` 默认使用运行安装器的解释器，写入配置时固定为绝对路径；该解释器必须已安装匹配后端。安装前会在隔离 Python 进程中检查新版后端模块，失败时停止且不改客户端配置。模块检查不替代下方的真实连接验证。
 
+安装器同时把已验证解释器写入本工作树的 `.godot/godot-ai/backend.json`，供手工启动的编辑器独立启动后端。它是本机缓存，禁止提交或复制到其他机器；发布包不包含该文件。删除 `.godot`、移动后端环境或新建工作树后，在该工作树重新运行安装器。Harness 登记项目时也会写入该记录，换后端后需重新登记已有项目。插件缺少有效记录时明确提示安装，不再用 PyPI 4.6.2 自行回退；开发源码环境仍可使用自身 `.venv`。
+
 ### 3. 配置你使用的客户端
 
 在游戏项目的主工作树根目录（能看到 `project.godot` 的目录）打开 PowerShell。只运行你使用的客户端对应的命令。
@@ -32,6 +34,7 @@ $backend = "D:\Tools\godot-ai-2026\Scripts\python.exe"
 
 ```powershell
 python -B addons/godot_ai_router/install.py --backend-python $backend
+codex --enable mcp_2026_07_28
 ```
 
 **OpenCode v2** 在每个新项目中运行一次，然后从项目根目录启动 OpenCode。若同时使用 Codex，把 `opencode` 换成 `all`。
@@ -80,7 +83,7 @@ Test-Path $env:GODOT_AI_EDITOR  # 应返回 True
 
 ## Codex 项目级配置
 
-使用支持线程 ID 的 Codex。上面的环境变量只影响当前 PowerShell 及其子进程。若需指定编辑器，请确保 Codex 也能读取该变量。默认依次查找 PATH、Program Files 下的 Godot 和脚本所在盘根目录。
+使用支持线程 ID 和 MCP 2026-07-28 的 Codex。实测 CLI 0.178.0 需显式追加 `--enable mcp_2026_07_28`；默认功能开关关闭。CLI 结果不代表 Codex 桌面 UI 已验收。上面的环境变量只影响当前 PowerShell 及其子进程。若需指定编辑器，请确保 Codex 也能读取该变量。默认依次查找 PATH、Program Files 下的 Godot 和脚本所在盘根目录。
 
 ```powershell
 python -B addons/godot_ai_router/install.py --backend-python $backend --dry-run
@@ -106,6 +109,7 @@ opencode debug config
 - 核对 `mcp.servers.godot-ai` 的命令指向 `addons/godot_ai_router/router.py`。迁移同名入口前检查预览，再追加 `--replace`。替换会重写该条目，保留本地服务的环境变量、自定义超时等独立设置。原文件备份在 Git 公共目录的 `godot-ai-router/backups`。配置输出可能包含私密信息，请勿原样公开。
 - `--client all` 只配置 Codex 和 OpenCode。无参数仍只安装 Codex。端口覆盖参数与 Codex 一致。安装后从工作树根目录打开新会话，避免启动命令中的相对路径失效。
 - 首次下载后端可能比第一次模型请求慢。若工具尚未出现，请等待连接完成，再在同一会话中检查。单次 `opencode mcp list --standalone` 可能在服务就绪前退出。以实际调用 `workspace_bind(workspace="main")`、`workspace_status()` 和 `workspace_release()` 的结果为准。省略 `session_id`、`project` 和 `binding_id`。
+- 实测 OpenCode v2.7.0 用持久 `serve` 进程等待 MCP 状态为 connected 后执行 `run --attach` 可完成真实验收。Code Mode 目录搜索可能截断匹配结果；精确调用 `tools["godot-ai"].scene_save({})`，不要据一次搜索缺项推断工具不存在。
 
 ## DeepSeek Harness 桌面版
 
@@ -153,6 +157,7 @@ python -B $tool list
 - Harness：预研桌面 0.4.0-rc.2 自动协商，没有已验证的公开 pin 选项。新版入口严格拒绝旧请求；自动协商成功与否以实际新版请求为准。用新版 `desktop.py install --backend-python $backend` 更新运行副本后完全退出并重启桌面端。
 - 收到要求 MCP 2026-07-28 的错误时，升级客户端和本地候选后端，重新运行安装预览并迁移，再新开会话。不要恢复旧握手、旧会话或回退配置。若新版仍失败，记录版本、启动方式和脱敏协议错误，保留未验收状态。
 - 安装验证分三层记录：配置与幂等性、用生成命令启动后的 `server/discover` / `tools/list` 与绑定说明、真实客户端到编辑器的读写和释放。前两层不能代替第三层。Codex CLI、OpenCode CLI 和 Harness 桌面必须分别取得实际请求证据。
+- 实测版本、候选包校验值、隔离启动方式及尚未覆盖的桌面 UI 见[候选包与真实客户端验收](testing/mcp2026-candidate.md)。Harness 验收使用 Desktop 0.4.0-rc.2 随包官方 CLI 和官方 MCP 插件，经安装器生成的 ProjectHub 显式项目入口；未操作桌面聊天界面。
 - 隔离测试必须将 `DSH_HOME` 指向临时目录。Harness Electron userData 和单实例锁并不随 `DSH_HOME` 隔离；真实桌面验收还需独立桌面配置/实例，不能操作日常实例来绕过。
 
 ## 多个工作树
@@ -171,4 +176,4 @@ slot-03 = "../legacy-three"
 
 Harness 升级后还要从新版目录运行 `python -B addons/godot_ai_router/desktop.py install` 并重启桌面端，更新用户目录中的副本。回退时同样用旧版安装器恢复，若旧版不含桌面入口，先用新版执行 `uninstall`。
 
-在增强版源码仓库运行 `python -B script/custom-release.py --revision 1` 可生成 ZIP 和 SHA-256 校验文件。用 `Get-FileHash -Algorithm SHA256 <压缩包路径>` 核对。打包器只读取 Git 已登记的两个插件目录以及许可证和本指南。
+在增强版源码仓库运行 `python -B script/custom-release.py --revision 1` 可生成 ZIP 和 SHA-256 校验文件。另运行 `uv build --wheel --out-dir <候选目录>` 构建自有后端 wheel，并用 `Get-FileHash -Algorithm SHA256 <文件路径>` 核对两个文件。wheel 和插件必须来自相同候选源码；当前 wheel 的元数据版本仍为 4.6.2，不能据版本号把它替换为 PyPI 同名包。打包器只读取 Git 已登记的两个插件目录以及许可证和本指南，不包含机器缓存、凭证或绝对后端路径。候选验证不执行对外发布。

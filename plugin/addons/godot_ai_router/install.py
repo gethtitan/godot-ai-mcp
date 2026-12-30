@@ -67,6 +67,25 @@ def validate_backend(python):
                      "Python path with --backend-python. PyPI 4.6.2 is unsupported.")
 
 
+def configure_editor_backend(root, python):
+    """Keep machine-specific launch paths in Godot's untracked local cache."""
+    path = Path(root) / ".godot/godot-ai/backend.json"
+    if path.resolve() != path or path.is_symlink():
+        raise ValueError("Refusing redirected editor backend configuration")
+    data = json.dumps({"protocol": "2026-07-28", "python": str(Path(python).resolve())},
+                      indent=2) + "\n"
+    if path.exists() and path.read_text(encoding="utf8") == data:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+        out.write(data.encode("utf8"))
+    temporary = Path(out.name)
+    try:
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def merge(text, section):
     """Only edit a simple explicit server table. Verify all other TOML data survives."""
     parsed = tomllib.loads(text)
@@ -214,6 +233,8 @@ def main():
         section = template(args.port if args.port is not None else http,
                            args.ws_port if args.ws_port is not None else ws, args.backend_python)
         install(ROOT, section, args.replace, args.dry_run, args.client)
+        if not args.dry_run:
+            configure_editor_backend(ROOT, args.backend_python)
     except (RoutingError, OSError, ValueError, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
 

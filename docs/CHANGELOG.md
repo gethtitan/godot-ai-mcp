@@ -7,6 +7,12 @@ reading. Release engineering: [docs/releasing.md](releasing.md).
 
 ## Unreleased
 
+- Use the explicitly installed MCP 2026 backend for independent editor startup;
+  keep its interpreter in each worktree's local `.godot` cache instead of falling
+  back to the published pre-migration package. Discovery now supplies explicit
+  private cache metadata required by strict clients. Candidate qualification
+  records actual Codex, OpenCode and Harness client scope separately.
+
 - Require explicit workspace rebinding before replacing an offline editor.
   Lost Router write receipts report an unknown outcome with readback guidance
   and never replay the operation after reconnecting.

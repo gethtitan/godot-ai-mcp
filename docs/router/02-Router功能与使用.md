@@ -24,7 +24,7 @@ Router 按 MCP 连接运行，不额外监听端口。每个工作树通过 Git 
 
 OpenCode v2 从工作树根目录启动，使用 `opencode debug config` 核对项目的 `mcp.servers.godot-ai`。每个新对话独立绑定。使用 Code Mode 时通过 `tools["godot-ai"]` 调用下方工具。安装命令见[安装说明](INSTALL.md)。
 
-在可信工作树根目录运行 `codex mcp get godot-ai --json`，确认入口为 `python -B addons/godot_ai_router/router.py`。依赖 Windows、Git、Python 3.11+、uvx、Godot 4.8 和已启用的 Godot AI 插件。编辑器路径可用环境变量 `GODOT_AI_EDITOR` 覆盖，指向编辑器本体。后端版本和依赖日期见 [项目 MCP 配置示例](../../plugin/addons/godot_ai_router/config.example.toml)。
+在可信工作树根目录运行 `codex mcp get godot-ai --json`，确认入口为 `python -B addons/godot_ai_router/router.py`。依赖 Windows、Git、Python 3.11–3.14、匹配的本地候选后端、Godot 4.8 和已启用的 Godot AI 插件。实测 Codex CLI 0.178.0 启动时需追加 `--enable mcp_2026_07_28`。编辑器路径可用环境变量 `GODOT_AI_EDITOR` 覆盖，指向编辑器本体。后端和本机启动缓存的安装方法见[安装说明](INSTALL.md)。
 
 以下是 MCP 调用示例。每个线程首次操作编辑器前绑定一次。先检查 `branch`、`editor_pid` 和 `readiness`。下面的测试示例需要 `ready`。其他状态按以下规则处理，验收步骤见[增强版测试清单](testing/README.md)。
 

@@ -18,6 +18,9 @@ python -B script/test-enhanced.py
 
 ## 本期验收
 
+候选插件 ZIP、本地 wheel 与三款真实 CLI 的范围、取证和限制见
+[候选包与真实客户端验收](mcp2026-candidate.md)。
+
 MCP 2026-07-28 的整合结果、逐段协议证据和覆盖边界见
 [集成回归记录](mcp2026-regression.md)。
 

@@ -9,7 +9,7 @@ import tomllib
 from pathlib import Path
 
 from editors import editor_binary
-from install import HERE, ports, template, validate_backend
+from install import HERE, configure_editor_backend, ports, template, validate_backend
 from project_hub import read_projects
 from workspaces import RoutingError, git
 
@@ -95,6 +95,9 @@ def register(registry, name, root):
         ]["version"]
         if version != expected:
             raise ValueError(f"{name} needs Godot AI {expected}, found {version}")
+        backend = registry.parent / "backend.json"
+        if backend.is_file():
+            configure_editor_backend(root, json.loads(backend.read_text(encoding="utf8"))["python"])
         projects[name] = root
     data = json.dumps(projects, default=str, ensure_ascii=False, indent=2) + "\n"
     store(registry, data.encode("utf8"), old)
@@ -131,6 +134,9 @@ def configure(home, remove=False, backend_python=None):
         }
     updated = merge_profile(original, entry)
     if not remove:
+        backend = json.dumps({"python": str(Path(backend_python or sys.executable).resolve())})
+        path = base / "backend.json"
+        store(path, backend.encode("utf8"), path.read_bytes() if path.exists() else b"")
         for module in MODULES:
             src = HERE / (module + ".py")
             path = base / src.name
@@ -161,6 +167,8 @@ def main():
             if args.action == "install":
                 validate_backend(args.backend_python)
             configure(home, args.action == "uninstall", getattr(args, "backend_python", None))
+            if args.action == "install":
+                configure_editor_backend(HERE.parents[1], args.backend_python)
         elif args.action == "list":
             for name, root in read_projects(registry).items():
                 print(name, root)

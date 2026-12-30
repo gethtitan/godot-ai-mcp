@@ -87,6 +87,8 @@ class Router:
         if method == "server/discover":
             return {
                 "resultType": "complete",
+                "ttlMs": 0,
+                "cacheScope": "private",
                 "supportedVersions": ["2026-07-28"],
                 "capabilities": {"tools": {"listChanged": True}},
                 "instructions": "Call workspace_bind once per conversation. Omit session_id. "

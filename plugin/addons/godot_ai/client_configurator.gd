@@ -9,7 +9,7 @@ extends RefCounted
 ##   - owns server-side identifiers (SERVER_NAME, HTTP/WS port helpers)
 ##   - registers the EditorSettings port overrides and resolves the live
 ##     port/URL via `http_port()` / `ws_port()` / `http_url()`
-##   - keeps server-launch discovery (.venv → uvx → system godot-ai)
+##   - resolves the installed MCP 2026 backend or a development environment
 ##   - exposes string-id wrappers around configure / check_status / remove /
 ##     manual_command so callers don't need to touch the registry directly
 ##
@@ -1996,72 +1996,42 @@ static func _is_symlink(path: String) -> bool:
 	return dir.is_link(path)
 
 
+## Installed paths are machine-local and intentionally absent from distributed addons.
+static func installed_backend_python() -> String:
+	var path := "res://.godot/godot-ai/backend.json"
+	if not FileAccess.file_exists(path):
+		return ""
+	var record: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not record is Dictionary or record.get("protocol", "") != "2026-07-28":
+		return ""
+	var python := str(record.get("python", ""))
+	if not python.is_absolute_path() or not FileAccess.file_exists(python):
+		return ""
+	return python
+
+
 static func get_server_command(trace: Callable = Callable()) -> Array[String]:
-	## `mode_override() == "user"` skips the dev_venv tier even when a nearby
-	## .venv exists — the override then becomes an actual workaround for
-	## the "user venv misidentified as dev checkout" bug, not just a
-	## cosmetic relabel.
+	var started := Time.get_ticks_msec()
+	var installed := installed_backend_python()
+	CliFinder._trace_lookup(
+		trace, "installed_backend", "resolved" if not installed.is_empty() else "not_found",
+		started, {}, false, installed
+	)
+	if not installed.is_empty():
+		return [installed, "-B", "-m", "godot_ai"]
 	if mode_override() != "user":
 		var venv_python := _cached_venv_python()
 		if not venv_python.is_empty():
-			print("MCP | using dev venv: %s" % venv_python)
 			return [venv_python, "-m", "godot_ai"]
-
-	var uvx := find_uvx(trace)
-	if not uvx.is_empty():
-		var version := get_plugin_version()
-		## PEP 440 local build tags (e.g. 3.0.2+local.1) are not on PyPI.
-		## Pin uvx to the public base version so the server still boots;
-		## checkout-local extras need the dev_venv tier above
-		## (symlink/junction → repo .venv).
-		var pypi_version := _pypi_pin_version(version)
-		## Pin to the EXACT plugin version rather than `~=<minor>`. Under the
-		## tilde form, uvx was happy to reuse a cached tool env that matched
-		## the minor constraint — so an install that first spawned 1.2.0 kept
-		## using 1.2.0 even after 1.2.1/1.2.2 landed. Exact pinning makes the
-		## cache key version-specific: if the cached env matches, fast hit;
-		## otherwise uvx installs the exact version fresh. Keeps plugin and
-		## server version in lockstep without needing `--refresh-package` on
-		## every spawn. See issue #133.
-		if pypi_version != version:
-			print(
-				"MCP | using uvx (godot-ai==%s; local plugin %s not on PyPI)"
-				% [pypi_version, version]
-			)
-		else:
-			print("MCP | using uvx (godot-ai==%s)" % pypi_version)
-		## Only consult an already-cached probe: this path must not add a
-		## subprocess. The dock probes uv on startup, so the cache is normally
-		## warm by the time a launch is attempted (#1242).
-		if _uv_version_searched and UvResolution.uv_version_too_old(_uv_version_cache):
-			push_warning(
-				"MCP | %s is older than %s and rejects Godot AI's launch options; update uv (`uv self update`) and restart the editor."
-				% [_uv_version_cache, UvResolution.MIN_UV_VERSION]
-			)
-		var cmd: Array[String] = [uvx]
-		cmd.append_array(UvResolution.args())
-		cmd.append_array(["--from", "godot-ai==%s" % pypi_version, "godot-ai"])
-		return cmd
-
-	var system_cmd := _find_system_install(trace)
-	if not system_cmd.is_empty():
-		print("MCP | using system install: %s" % system_cmd)
-		return [system_cmd]
-
-	push_warning("MCP | no server found — install uv or run: pip install godot-ai")
+	push_warning("MCP | Install the MCP 2026-07-28 candidate backend and run addons/godot_ai_router/install.py or desktop.py with --backend-python. PyPI 4.6.2 is unsupported.")
 	return []
 
 
-## Which tier `get_server_command` would resolve to, without side-effects.
-## Returned as a stable string so handshakes and session_list can expose it
-## to MCP callers. Values track the `Literal` on the Python side.
 static func get_server_launch_mode() -> String:
+	if not installed_backend_python().is_empty():
+		return "system"
 	if mode_override() != "user" and not _cached_venv_python().is_empty():
 		return "dev_venv"
-	if not find_uvx().is_empty():
-		return "uvx"
-	if not _find_system_install().is_empty():
-		return "system"
 	return "unknown"
 
 

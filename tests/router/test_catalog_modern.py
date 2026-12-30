@@ -35,6 +35,12 @@ class Backend:
 
 
 class CatalogTests(unittest.IsolatedAsyncioTestCase):
+    async def test_discovery_provides_explicit_private_cache_contract(self):
+        response = await Router(None, Backend()).handle("server/discover", {})
+        self.assertEqual(response["ttlMs"], 0)
+        self.assertEqual(response["cacheScope"], "private")
+        self.assertEqual(response["supportedVersions"], ["2026-07-28"])
+
     async def test_direct_and_partial_list_calls_do_not_require_catalog_history(self):
         for partial in (False, True):
             upstream = Backend()
