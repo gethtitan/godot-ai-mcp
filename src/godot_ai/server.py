@@ -23,7 +23,6 @@ from starlette.responses import JSONResponse
 
 import godot_ai as _godot_ai_pkg
 from godot_ai import __version__ as _SERVER_VERSION
-from godot_ai.asgi import StaleMcpSessionDiagnosticMiddleware
 from godot_ai.attach.lease import (
     LeaseInstanceMismatch,
     LeaseLimitExceeded,
@@ -147,9 +146,9 @@ class AppContext:
 ## #1316: FastMCP reads these HTTP transport settings from ``FASTMCP_*``
 ## environment variables whenever a caller leaves them unset. Each one changes
 ## how our transport behaves, so the server passes them explicitly:
-## - ``path``: ``BoundedHTTPMiddleware`` applies the MCP session cap to
-##   ``/mcp`` only, and every client entry and the attach bridge expect it
-##   (``FASTMCP_STREAMABLE_HTTP_PATH`` / ``FASTMCP_SSE_PATH``).
+## - ``path``: clients and Attach expect ``/mcp``; an explicitly customized
+##   MCP path is passed to the same protocol guard
+##   (``FASTMCP_STREAMABLE_HTTP_PATH``).
 ## - ``stateless_http``: modern protocol requests do not create MCP sessions;
 ##   editor sessions and application leases are independent.
 ## - ``json_response``: changes the response framing (``FASTMCP_JSON_RESPONSE``).
@@ -157,14 +156,13 @@ class AppContext:
 ##   and Origin authority; FastMCP's own guard would refuse the LAN Host
 ##   headers ``--allow-host`` admits (``FASTMCP_HTTP_HOST_ORIGIN_PROTECTION``).
 ## The bind host is pinned separately by ``origin_guard.http_bind_host``.
-_PINNED_HTTP_PATHS = {"sse": "/sse"}
 _DEFAULT_MCP_HTTP_PATH = "/mcp"
 
 
 def pinned_http_transport_kwargs(transport: str) -> dict[str, Any]:
     """HTTP transport options the server never leaves to ``FASTMCP_*`` env vars."""
     return {
-        "path": _PINNED_HTTP_PATHS.get(transport, _DEFAULT_MCP_HTTP_PATH),
+        "path": _DEFAULT_MCP_HTTP_PATH,
         "json_response": False,
         "stateless_http": True,
         "host_origin_protection": False,
@@ -193,6 +191,8 @@ class GodotAIFastMCP(FastMCP):
 
     def http_app(self, *args: Any, **kwargs: Any):
         transport = kwargs.get("transport", "http")
+        if transport not in ("http", "streamable-http"):
+            raise ValueError("MCP 2026-07-28 requires Streamable HTTP; upgrade the transport.")
         ## #1316: anything the caller leaves unset would otherwise fall back to
         ## a ``FASTMCP_*`` environment variable. Explicit caller values win.
         pinned = pinned_http_transport_kwargs(transport)
@@ -202,13 +202,12 @@ class GodotAIFastMCP(FastMCP):
             if kwargs.get(key) is None:
                 kwargs[key] = value
         app = super().http_app(*args, **kwargs)
-        if transport in ("http", "streamable-http"):
-            app = StaleMcpSessionDiagnosticMiddleware(app)
-        app = BoundedHTTPMiddleware(app)
+        mcp_path = args[0] if args else kwargs["path"]
+        app = BoundedHTTPMiddleware(app, mcp_path=mcp_path)
         app = CapabilityAuthMiddleware(app, self._transport_capabilities.http)
         ## Outermost wrap: refuse non-loopback Host/Origin (DNS-rebinding
         ## guard, audit-v2 finding #1). Applied to every HTTP transport
-        ## including ``sse`` so ``/godot-ai/status`` and the FastMCP
+        ## so ``/godot-ai/status`` and the FastMCP
         ## endpoints are guarded uniformly. ``--allow-host`` (#421) widens
         ## only the Host allowlist to named LAN CIDRs; None = loopback-only.
         return LocalhostOnlyHTTPMiddleware(app, getattr(self, "_allow_host_networks", None))

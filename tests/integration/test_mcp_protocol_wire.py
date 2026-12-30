@@ -1,4 +1,4 @@
-"""Protocol rejection over real TCP, including the SDK discovery fallback."""
+"""Protocol rejection over real TCP, without SDK discovery fallback."""
 
 from __future__ import annotations
 
@@ -80,23 +80,22 @@ async def test_delayed_discovery_receives_complete_rejection(delay):
                 content=DelayedBody(body, delay),
                 headers={
                     "authorization": f"Bearer {token}",
-                    "mcp-protocol-version": "2026-07-28",
+                    "mcp-protocol-version": "2025-11-25",
                     "content-type": "application/json",
                     "accept": "application/json, text/event-stream",
                     "content-length": str(len(body)),
                 },
             )
         assert response.status_code == 400
-        assert response.json()["error"]["code"] == "MCP_PROTOCOL_UNSUPPORTED"
+        assert response.json()["error"]["code"] == -32022
         assert len(response.content) == int(response.headers["content-length"])
         assert response.headers["connection"] == "close"
         assert not reads
-        assert not bounded._session_manager()._server_instances
-        assert bounded._active == bounded._new_session_reservations == 0
+        assert bounded._active == 0
 
 
 @pytest.mark.parametrize("delay", [0.001, 0.01])
-async def test_delayed_discovery_client_initializes_and_reads_once(delay):
+async def test_delayed_discovery_client_stays_modern_and_reads_once(delay):
     methods = Counter()
 
     async def delay_discovery(request):
@@ -124,12 +123,9 @@ async def test_delayed_discovery_client_initializes_and_reads_once(delay):
         )
         async with asyncio.timeout(15):
             async with Client(transport) as client:
-                assert client.session.protocol_version == "2025-11-25"
-                assert client.session.initialize_result is not None
-                assert client.session.discover_result is None
                 result = await client.call_tool("read_value")
                 assert result.data == {"value": "read-once"}
-                assert len(bounded._session_manager()._server_instances) == 1
-        assert methods["server/discover"] == methods["initialize"] == methods["tools/call"] == 1
+        assert methods["server/discover"] == methods["tools/call"] == 1
+        assert methods["initialize"] == 0
         assert reads == ["read"]
-        assert bounded._active == bounded._new_session_reservations == 0
+        assert bounded._active == 0

@@ -197,12 +197,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     parser.add_argument(
         "--transport",
-        choices=["stdio", "sse", "streamable-http"],
+        choices=["stdio", "streamable-http"],
         default="stdio",
         help="MCP transport (default: stdio)",
     )
     parser.add_argument(
-        "--port", type=int, default=8642, help="HTTP port for sse/streamable-http (default: 8642)"
+        "--port", type=int, default=8642, help="HTTP port for streamable-http (default: 8642)"
     )
     parser.add_argument(
         "--ws-port", type=int, default=9500, help="WebSocket port for Godot plugin (default: 9500)"
@@ -348,7 +348,7 @@ def _serve(
     ## error (HTTP) or a half-ready HTTP process without its editor bridge.
     held_http = held_ws = None
     http_host = None
-    if args.transport in ("sse", "streamable-http"):
+    if args.transport == "streamable-http":
         ## Widen the HTTP bind off loopback only when an allowlist is named.
         ## The DNS-rebinding guard still gates every request by the CIDR(s).
         ## The host is passed to uvicorn explicitly below, so FASTMCP_HOST in
@@ -375,7 +375,7 @@ def _serve(
             except ValueError:
                 owner_pid = None
 
-    if args.reload and args.transport in ("sse", "streamable-http"):
+    if args.reload and args.transport == "streamable-http":
         from godot_ai.asgi import run_with_reload
 
         run_with_reload(
@@ -406,7 +406,7 @@ def _serve(
     transport_kwargs = {}
     if held_http is not None:
         transport_kwargs["sockets"] = [held_http]
-    if args.transport in ("sse", "streamable-http"):
+    if args.transport == "streamable-http":
         from godot_ai.asgi import hardened_uvicorn_config, http_access_log_enabled
         from godot_ai.server import pinned_http_transport_kwargs
 

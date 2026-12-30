@@ -17,9 +17,11 @@ async def test_attach_rejects_legacy_handshake():
         raise AssertionError("Rejected legacy requests must not reach the backend")
 
     proxy = create_attach_proxy("http://127.0.0.1:1/mcp", unused, unused, lambda: "c" * 32)
-    with pytest.raises(Exception, match="2026-07-28"):
+    with pytest.raises(Exception, match="2026-07-28") as rejected:
         async with Client(proxy, mode="legacy"):
             raise AssertionError("Legacy initialization must fail")
+    assert rejected.value.code == -32022
+    assert rejected.value.data == {"supported": ["2026-07-28"], "requested": "2025-11-25"}
 
 
 async def test_modern_http_discovery_and_direct_tool_call():

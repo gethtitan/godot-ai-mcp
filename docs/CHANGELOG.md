@@ -7,6 +7,11 @@ reading. Release engineering: [docs/releasing.md](releasing.md).
 
 ## Unreleased
 
+- Enforce modern request metadata and HTTP routing headers before execution,
+  including custom MCP paths. Retire legacy SSE endpoints and MCP session
+  diagnostics, report unsupported backends explicitly, and reserve separate
+  bounded capacity for subscriptions and ordinary HTTP requests.
+
 - Start the MCP 2026-07-28 migration: Router and ProjectHub expose
   `server/discover`, Attach pins the same protocol on HTTP, and the backend
   refuses legacy HTTP versions. Legacy clients must upgrade.
