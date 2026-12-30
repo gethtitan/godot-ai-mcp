@@ -32,10 +32,16 @@ def caller(meta):
             raise RoutingError("Invalid OpenCode sessionID.")
         return "opencode:" + session
     top, inner = meta.get("threadId"), nested.get("thread_id")
-    if top and inner and top != inner:
+    for present, value in (("threadId" in meta, top), ("thread_id" in nested, inner)):
+        if present and (not isinstance(value, str) or not value.strip()):
+            raise RoutingError("Invalid Codex thread identifier.")
+    if "threadId" in meta and "thread_id" in nested and top != inner:
         raise RoutingError("Conflicting Codex thread identifiers")
     thread = top or inner
-    if not isinstance(thread, str) or not thread.strip() or thread.startswith("opencode:"):
+    if (
+        not isinstance(thread, str) or not thread.strip()
+        or thread.startswith(("opencode:", "hub:"))
+    ):
         raise RoutingError("Expected a Codex threadId or ai.opencode/sessionID.")
     return thread
 
