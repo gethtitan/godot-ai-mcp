@@ -3,11 +3,13 @@
 import asyncio
 import json
 import subprocess
+import uuid
 
 from editors import started
 from forwarding import replay
 from lab import git
 from protocol import check, compare
+from transport import ProtocolError
 
 
 async def catalog(lab, native, codex, hub):
@@ -17,7 +19,15 @@ async def catalog(lab, native, codex, hub):
     check("Unavailable" in await codex.call("session_activate", fail=True), "Activation exposed")
     await codex.call("editor_state", session_id="wrong", fail=True)
     await hub.call("editor_state", binding_id="unknown", fail=True)
-    return {"native": len(names), "forwarded": count, "hidden": ["session_activate"]}
+    for client in (native, codex, hub):
+        try:
+            await client.conn.request("result-integrity/unknown", {})
+        except ProtocolError as exc:
+            check(exc.error["code"] == -32601, exc.error)
+        else:
+            raise AssertionError("Unknown method must be a protocol error, not a tool result")
+    return {"native": len(names), "forwarded": count, "hidden": ["session_activate"],
+            "result_variants_per_tool": 3, "protocol_errors": 3}
 
 
 async def baseline(lab, native, codex, hub):
@@ -40,23 +50,31 @@ async def baseline(lab, native, codex, hub):
             check(first["godot_version"].startswith("4.8"), first["godot_version"])
     log = lab.a / ".git/godot-ai-router/main.log"
     diagnostics = {}
+    markers = []
     for client, kwargs, label in [(native, pin, "Direct"), (codex, {}, "Routed")]:
-        created = await client.call("node_create", type="Node", name=label, **kwargs)
-        check(created["path"].endswith("/" + label), created)
+        marker = label + "_" + uuid.uuid4().hex
+        markers.append(marker)
+        created = await client.call("node_create", type="Node", name=marker, **kwargs)
+        check(created["path"].endswith("/" + marker), created)
         offset = log.stat().st_size
         await client.call("scene_save", **kwargs)
         check(
-            label in (lab.a / "MainA.tscn").read_text(encoding="utf-8"),
-            f"Missing {label} disk write",
+            marker in (lab.a / "MainA.tscn").read_text(encoding="utf-8"),
+            f"Missing {marker} disk write",
         )
         lines = log.read_bytes()[offset:].decode("utf8", "replace").splitlines()
         diagnostics[label] = [line for line in lines if "ERROR:" in line]
     check(diagnostics["Direct"] == diagnostics["Routed"], diagnostics)
-    expect = {"MainA", "Direct", "Routed"}
+    await codex.call("scene_manage", op="close", params={"path": "res://MainA.tscn"})
+    await native.session(lab.a, "no_scene")
+    await native.call("scene_open", path="res://MainA.tscn", **pin)
+    await native.session(lab.a, "ready")
+    expect = {"MainA", *markers}
     for client, kwargs in [(native, pin), (codex, {})]:
         tree = await client.call("scene_get_hierarchy", **kwargs)
         check({n["name"] for n in tree["nodes"]} == expect, tree)
-    return {"same_editor": True, "writes_verified": 2, "save_diagnostics": diagnostics}
+    return {"same_editor": True, "writes_verified": 2, "reopened": True,
+            "unique_nodes": markers, "save_diagnostics": diagnostics}
 
 
 async def states(lab, native, codex, hub):
@@ -66,6 +84,10 @@ async def states(lab, native, codex, hub):
         await client.call("scene_manage", op="close", params={"path": path}, **kwargs)
         await native.session(lab.a, "no_scene")
         check((await codex.call("workspace_status"))["readiness"] == "no_scene", "Missing no_scene")
+        refusal = await client.call(
+            "node_create", type="Node", name="NoSceneWrite", fail=True, **kwargs
+        )
+        check("EDITOR_NOT_READY" in refusal or "NO_SCENE" in refusal, refusal)
         await asyncio.wait_for(client.call("scene_open", path=path, **kwargs), 12)
         await native.session(lab.a, "ready")
     await codex.call("project_run", autosave=False)
@@ -139,25 +161,63 @@ async def isolation(lab, native, codex, hub, opencode):
 
     await asyncio.gather(*(verify(*t) for t in targets))
 
-    # Both projects have a slot-01. Write distinct markers concurrently and
-    # independently inspect all four trees through the native pinned sessions.
-    async def write_marker(client, kwargs, label):
-        await client.call("node_create", type="Node", name="Marker" + label, **kwargs)
+    rejected_identities = []
+    for label, meta in (
+        ("missing", {}),
+        ("parent-only", {"sessionId": "alpha"}),
+        ("conflicting-codex", {"threadId": "alpha",
+                               "x-codex-turn-metadata": {"thread_id": "beta"}}),
+        ("empty-codex", {"threadId": "",
+                         "x-codex-turn-metadata": {"thread_id": "alpha"}}),
+        ("cross-client", {"threadId": "alpha", "ai.opencode/sessionID": "alpha"}),
+        ("forged-hub", {"threadId": "hub:" + peer["binding_id"]}),
+        ("unbound", {"threadId": "unbound-identity"}),
+    ):
+        refusal = await codex.conn.request("tools/call", {
+            "name": "node_create", "arguments": {"type": "Node", "name": "RejectedIdentity"},
+            "_meta": meta,
+        })
+        check(refusal.get("isError"), f"Accepted {label} identity")
+        rejected_identities.append(label)
+    await codex.call("node_create", type="Node", name="RejectedIdentity",
+                     session_id="forged-editor", fail=True)
+    await hub.call("node_create", type="Node", name="RejectedIdentity", fail=True)
+    await hub.call("node_create", type="Node", name="RejectedIdentity",
+                   binding_id="forged-binding", fail=True)
+
+    # Every client writes a distinct marker, including both projects' slot-01.
+    # Independent native sessions verify the exact marker set and saved scene.
+    marker_names = ["MarkerCodexMainA", "MarkerCodexSlotA", "MarkerHubSharedSlotA",
+                    "MarkerHubSlotB", "MarkerHubMainB", "MarkerOpenCodeSlotA",
+                    "MarkerOpenCodeMainA"]
+
+    async def write_marker(client, kwargs, label, marker):
+        await client.call("node_create", type="Node", name=marker, **kwargs)
         await client.call("scene_save", **kwargs)
 
-    await asyncio.gather(write_marker(*targets[1]), write_marker(*targets[3]))
+    await asyncio.gather(*(write_marker(*target, marker)
+                           for target, marker in zip(targets, marker_names)))
     await asyncio.sleep(2)
     await asyncio.gather(*(verify(*t) for t in targets))
-    for root, label in [
-        (lab.a, "MainA"),
-        (lab.b, "MainB"),
-        (lab.base / "Game A-slots/slot-01", "SlotA"),
-        (lab.base / "Game B-slots/slot-01", "SlotB"),
+    readbacks = []
+    for root, label, expected in [
+        (lab.a, "MainA", ["MarkerCodexMainA", "MarkerOpenCodeMainA"]),
+        (lab.b, "MainB", ["MarkerHubMainB"]),
+        (lab.base / "Game A-slots/slot-01", "SlotA",
+         ["MarkerCodexSlotA", "MarkerHubSharedSlotA", "MarkerOpenCodeSlotA"]),
+        (lab.base / "Game B-slots/slot-01", "SlotB", ["MarkerHubSlotB"]),
     ]:
         sid = (await native.session(root, "ready"))["session_id"]
         tree = await native.call("scene_get_hierarchy", session_id=sid)
         markers = [n["name"] for n in tree["nodes"] if n["name"].startswith("Marker")]
-        check(markers == (["Marker" + label] if label.startswith("Slot") else []), tree)
+        check(sorted(markers) == expected, tree)
+        check("RejectedIdentity" not in {n["name"] for n in tree["nodes"]}, tree)
+        disk = (root / f"{label}.tscn").read_text(encoding="utf8")
+        check(all(name in disk for name in expected), f"Missing saved markers in {label}")
+        check(not any(name in disk for name in set(marker_names) - set(expected)),
+              f"Cross-project marker saved in {label}")
+        readbacks.append({"root": label, "project_path": str(root), "markers": sorted(markers),
+                          "saved": True})
     for client, kwargs, label in targets[5:]:
         released = await client.call("workspace_release", **kwargs)
         check(not released["stopped"], label)
@@ -175,7 +235,16 @@ async def isolation(lab, native, codex, hub, opencode):
     git(slot_path, "switch", "--detach", "main")
     await codex.call("workspace_bind", workspace="slot-01", thread="beta", fail=True)
     git(lab.base / "Game B-slots/slot-01", "switch", "--detach", "main")
-    return {"projects": 2, "editors": 4, "bindings": 7, "concurrent_reads": 14}
+    observations = []
+    for (client, kwargs, label), binding in zip(
+        targets, (a, slot, peer, other, main_b, slot, a)
+    ):
+        observations.append({"client": client.kind, "identity": kwargs.get("thread", "alpha")
+                             if client.kind != "hub" else "explicit-binding",
+                             "root": label, "editor_pid": binding["editor_pid"]})
+    return {"projects": 2, "editors": 4, "bindings": 7, "concurrent_reads": 14,
+            "concurrent_writes": 7, "binding_observations": observations,
+            "native_readbacks": readbacks, "rejected_identities": rejected_identities}
 
 
 async def recovery(lab, native, codex, hub):

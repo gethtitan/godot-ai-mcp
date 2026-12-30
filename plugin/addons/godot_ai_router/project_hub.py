@@ -64,7 +64,7 @@ class ProjectHub:
             pool = Pool(root)
             if pool.main != root:
                 raise RoutingError("Register the main Git worktree, then select a slot by name.")
-            self.routers[root] = Router(pool, self.catalog.upstream)
+            self.routers[root] = Router(pool, self.catalog.upstream, identity_namespace="hub:")
         return self.routers[root]
 
     async def handle(self, method, params):
@@ -131,7 +131,7 @@ class ProjectHub:
 
     async def invoke(self, router, key, name, args):
         return await router.handle(
-            "tools/call", {"name": name, "arguments": args, "_meta": {"threadId": "hub:" + key}}
+            "tools/call", {"name": name, "arguments": args, "_meta": {"threadId": key}}
         )
 
     async def release(self, key):
