@@ -101,6 +101,23 @@ Router 单测、增强版五组、非编辑器全量与编辑器全量分开记�
 catalog/baseline/states/isolation/recovery 全部通过；其中模拟目录转发和七绑定
 并发不冒充三款真实客户端。本票新增 seam 专项和全量结果见本次交付记录。
 
+最终源码回归（Windows / 同一 Godot 4.8）：
+
+| 检查 | 结果 |
+| --- | --- |
+| Router 单测 | 62 通过 |
+| 相关准备器、uv 策略和真实安装 seam | 121 通过 |
+| 启动 trace 类型错误专项最终重跑 | 2 通过，无 SCRIPT ERROR |
+| 全量非编辑器 | 3528 通过、75 跳过、116 未选，10 subtests，370.53 秒 |
+| 全量编辑器 | 98 通过、3 失败、15 跳过、3603 未选，831.49 秒 |
+| 增强版五组 | 全通过，completed=true、cleanup_errors=[] |
+| 最小真实 Godot test_run 链 | 1 项通过，completed=true、cleanup_errors=[] |
+
+编辑器的三个失败正是下方 #11 已知项；另有两条原有子进程 GBK 解码警告，
+所在测试通过。保留原断言和跳过条件，没有把套件标成全绿。全量日志为本次
+临时区的 `pytest-noneditor-verified.log` / `pytest-editor-final.log`，长期资产目录
+保留源码后续验证副本；普通 CLI、模拟客户端与完整编辑器覆盖仍分别统计。
+
 #11 全量编辑器报告仍有三个 Godot 4.8 场景继承缓存前置断言失败：两个
 `test_inheritance_preserves_scene_pinned_edit_after_save_all` 和
 `test_inheritance_refuses_global_and_unrelated_scene_edits`。原断言未改，独立
