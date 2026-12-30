@@ -205,6 +205,8 @@ def _http_client_factory(
         key: value for key, value in (headers or {}).items() if key.lower() != "authorization"
     }
     request_headers["Authorization"] = f"Bearer {validate_capability(capability_provider())}"
+    from godot_ai.protocol.trace import record_response
+
     return httpx.AsyncClient(
         headers=request_headers,
         auth=auth,
@@ -212,7 +214,7 @@ def _http_client_factory(
         follow_redirects=False,
         timeout=timeout,
         transport=RecordingAsyncHTTPTransport(verify=LOOPBACK_TLS),
-        event_hooks={"response": [_record_http_error_response]},
+        event_hooks={"response": [_record_http_error_response, record_response]},
         trust_env=False,
     )
 
@@ -559,10 +561,12 @@ def create_attach_proxy(
         # the safe escape hatch and must remain cancellation-clean.
         return Client(
             transport,
-            mode="legacy",
+            mode="2026-07-28",
             timeout=None,
             init_timeout=DEFAULT_INIT_TIMEOUT_SECONDS,
         )
+
+    from godot_ai.middleware.modern_protocol import ModernProtocolOnly
 
     proxy = FastMCP("Godot AI attach")
     proxy.add_provider(AttachProxyProvider(backend_client))
@@ -572,4 +576,5 @@ def create_attach_proxy(
         0,
         AttachRecoveryMiddleware(ensure_ready, observe_backend),
     )
+    proxy.middleware.insert(0, ModernProtocolOnly())
     return proxy

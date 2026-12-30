@@ -79,20 +79,11 @@ class Router:
         self.allowed = set()
 
     async def handle(self, method, params):
-        if method == "initialize":
-            hello = await self.upstream.request(
-                method,
-                {
-                    "protocolVersion": params["protocolVersion"],
-                    "capabilities": {},
-                    "clientInfo": {"name": "godot-ai-router", "version": "1.0"},
-                },
-            )
-            self.upstream.send({"method": "notifications/initialized"})
+        if method == "server/discover":
             return {
-                "protocolVersion": hello["protocolVersion"],
-                "capabilities": {"tools": {"listChanged": True}},
-                "serverInfo": {"name": "Godot AI Router", "version": "1.0"},
+                "resultType": "complete",
+                "supportedVersions": ["2026-07-28"],
+                "capabilities": {"tools": {}},
                 "instructions": "Call workspace_bind once per conversation. Omit session_id. "
                 "Release before returning a slot.",
             }

@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import json
+import os
 import sys
 import time
 
@@ -27,6 +28,8 @@ class Client:
             check(entry["protocol"] == "legacy", "Expected legacy OpenCode handshake")
             cmd = entry["command"]
             cmd[2] = lab.a / cmd[2]
+            if os.environ.get("GODOT_AI_TEST_LOCAL_BACKEND") == "1":
+                cmd = [sys.executable, "-B", cmd[2], *lab.backend]
         elif kind == "hub":
             cmd = [sys.executable, "-B", ROUTER / "project_hub.py", lab.registry, *cmd]
         self.conn = Attach(cmd)
@@ -35,16 +38,7 @@ class Client:
 
     async def start(self):
         await self.conn.start()
-        await self.conn.request(
-            "initialize",
-            dict(
-                protocolVersion="2025-11-25" if self.kind == "opencode" else "2025-03-26",
-                clientInfo={"name": "enhanced-lab", "version": "1"},
-                capabilities={},
-            ),
-            100,
-        )
-        self.conn.send({"method": "notifications/initialized"})
+        await self.conn.request("server/discover", {}, 100)
         params = {}
         while True:
             page = await self.conn.request("tools/list", params, 100)

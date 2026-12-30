@@ -19,15 +19,12 @@ BODY_TIMEOUT_SECONDS = 15.0
 MAX_HTTP_CONCURRENCY = 64
 MAX_MCP_SESSIONS = 32
 MCP_SESSION_IDLE_SECONDS = 30 * 60
-MCP_HANDSHAKE_VERSIONS = frozenset(
-    {b"2024-11-05", b"2025-03-26", b"2025-06-18", b"2025-11-25"}
-)
+MCP_PROTOCOL_VERSION = b"2026-07-28"
 
 _ERRORS = {
     "MCP_PROTOCOL_UNSUPPORTED": (
         HTTPStatus.BAD_REQUEST,
-        "Godot AI requires an initialize-handshake MCP protocol; "
-        "use 2025-11-25 or earlier supported revisions.",
+        "Godot AI requires MCP 2026-07-28. Upgrade the client; legacy handshakes are unsupported.",
         (),
     ),
     "TRANSPORT_AUTH_REQUIRED": (
@@ -222,29 +219,15 @@ class BoundedHTTPMiddleware(_Wrapper):
         unsupported_protocol = False
         if scope.get("path") == "/mcp":
             versions = _headers(scope, b"mcp-protocol-version")
-            # Sessionless MCP cannot deliver our out-of-request catalog notifications.
-            unsupported_protocol = bool(versions) and (
-                len(versions) != 1 or versions[0] not in MCP_HANDSHAKE_VERSIONS
-            )
+            # Validate every request before the SDK can select a protocol era.
+            unsupported_protocol = len(versions) != 1 or versions[0] != MCP_PROTOCOL_VERSION
         if self._active >= self.max_concurrency:
             await _reject(send, "TRANSPORT_OVERLOADED")
             return
 
-        manager = (
-            self._session_manager()
-            if scope.get("path") == "/mcp" and not unsupported_protocol
-            else None
-        )
-        new_session = manager is not None and not _headers(scope, b"mcp-session-id")
-        if manager is not None:
-            instances = getattr(manager, "_server_instances", None)
-            if not isinstance(instances, dict):
-                raise RuntimeError("unsupported FastMCP session manager")
-            manager.session_idle_timeout = self.session_idle_seconds
-            self._prune_sessions(manager, instances)
-            if new_session and len(instances) + self._new_session_reservations >= self.max_sessions:
-                await _reject(send, "MCP_SESSION_LIMIT_REACHED")
-                return
+        # Protocol requests are independent; application leases remain separate.
+        manager = None
+        new_session = False
 
         self._active += 1
         self._new_session_reservations += int(new_session)

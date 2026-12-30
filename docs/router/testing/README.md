@@ -18,6 +18,28 @@ python -B script/test-enhanced.py
 
 ## 本期验收
 
+### MCP 2026-07-28 最小调用链
+
+在本仓库安装本地源码依赖后，使用同一个虚拟环境运行：
+
+```powershell
+$env:GODOT_AI_EDITOR = "E:\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64.exe"
+.venv\Scripts\python.exe -B script/test-mcp2026.py
+```
+
+脚本从独立空白工程冷启动，使用本地源码 Attach 和后端，依次发现服务、
+绑定主工作树、读取场景树、与直连会话核对 PID 和根节点、通过 ProjectHub
+核对同一编辑器、执行一个真实 `test_run`，最后释放所有绑定。
+输出目录内的 `modern-report.json` 应有 `completed: true` 和空的
+`cleanup_errors`。`protocol.jsonl` 逐段记录客户端到 Router、Router 到 Attach、
+Attach 到 HTTP 的版本、方法和结果，不记录令牌、应用绑定或工具参数。
+三个边界必须都是 `2026-07-28`，没有 `initialize`。
+
+该脚本使用独立 stdio 测试客户端，验证的是新版链路和真实 Godot 行为；
+Codex、OpenCode、Harness 桌面客户端的实际版本和启动配置仍需分别验收。
+完整五组验收可显式设置 `GODOT_AI_TEST_LOCAL_BACKEND=1`，让所有模拟客户端
+使用当前虚拟环境的源码后端，避免测试已发布的旧版 uvx 包。
+
 见[首次验收结果和逐工具覆盖表](phase-1.md)。
 
 - [x] **原生直连对照**（`baseline`）。原生客户端指定准确的 `session_id`，Codex 入口按 `threadId` 绑定。核对同一编辑器的 PID、版本、场景、状态和节点树。两条路径分别创建节点，保存后从双方读取场景树并检查磁盘。

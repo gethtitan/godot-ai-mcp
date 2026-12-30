@@ -6,7 +6,12 @@ import json
 import sys
 import threading
 
+from protocol_trace import record
 from workspaces import RoutingError
+
+VERSION = "2026-07-28"
+VERSION_KEY = "io.modelcontextprotocol/protocolVersion"
+CAPABILITIES_KEY = "io.modelcontextprotocol/clientCapabilities"
 
 
 def emit(message):
@@ -63,10 +68,22 @@ class Attach:
         key = next(self.ids)
         future = self.pending[key] = asyncio.get_running_loop().create_future()
         try:
+            params = dict(params)
+            params["_meta"] = {
+                **params.get("_meta", {}),
+                VERSION_KEY: VERSION,
+                CAPABILITIES_KEY: {},
+            }
             self.send({"id": key, "method": method, "params": params})
             msg = await asyncio.wait_for(future, timeout)
             if "error" in msg:
                 raise RoutingError(str(msg["error"]))
+            boundary = (
+                "client-router"
+                if any(str(arg).endswith(("router.py", "project_hub.py")) for arg in self.command)
+                else "router-attach"
+            )
+            record(boundary, method, params["_meta"][VERSION_KEY], "complete")
             return msg["result"]
         except (TimeoutError, asyncio.CancelledError):
             self.send({"method": "notifications/cancelled", "params": {"requestId": key}})
@@ -102,7 +119,22 @@ async def serve(handler):
 
     async def reply(key, method, params):
         try:
+            meta = params.get("_meta") or {}
+            if meta.get(VERSION_KEY) != VERSION or CAPABILITIES_KEY not in meta:
+                emit(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": key,
+                        "error": {
+                            "code": -32022 if VERSION_KEY in meta else -32602,
+                            "message": "Every request requires MCP 2026-07-28 version "
+                            "and clientCapabilities metadata.",
+                        },
+                    }
+                )
+                return
             result = await handler(method, params)
+            result = {**result, "resultType": "complete"}
             emit({"jsonrpc": "2.0", "id": key, "result": result})
         except Exception as exc:
             emit(

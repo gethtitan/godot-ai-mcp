@@ -150,8 +150,8 @@ class AppContext:
 ## - ``path``: ``BoundedHTTPMiddleware`` applies the MCP session cap to
 ##   ``/mcp`` only, and every client entry and the attach bridge expect it
 ##   (``FASTMCP_STREAMABLE_HTTP_PATH`` / ``FASTMCP_SSE_PATH``).
-## - ``stateless_http``: sessionless MCP cannot deliver out-of-request catalog
-##   notifications or session tracking (``FASTMCP_STATELESS_HTTP``).
+## - ``stateless_http``: modern protocol requests do not create MCP sessions;
+##   editor sessions and application leases are independent.
 ## - ``json_response``: changes the response framing (``FASTMCP_JSON_RESPONSE``).
 ## - ``host_origin_protection``: ``LocalhostOnlyHTTPMiddleware`` is the Host
 ##   and Origin authority; FastMCP's own guard would refuse the LAN Host
@@ -166,13 +166,19 @@ def pinned_http_transport_kwargs(transport: str) -> dict[str, Any]:
     return {
         "path": _PINNED_HTTP_PATHS.get(transport, _DEFAULT_MCP_HTTP_PATH),
         "json_response": False,
-        "stateless_http": False,
+        "stateless_http": True,
         "host_origin_protection": False,
     }
 
 
 class GodotAIFastMCP(FastMCP):
     """FastMCP server with Godot AI's ASGI diagnostics for HTTP transports."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from godot_ai.middleware.modern_protocol import ModernProtocolOnly
+
+        self.add_middleware(ModernProtocolOnly())
 
     def set_hidden_promoted_tools(self, names: set[str]) -> None:
         """Keep stale promoted names callable while omitting them from discovery."""

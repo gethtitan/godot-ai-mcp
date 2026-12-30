@@ -70,7 +70,7 @@ class ProjectHub:
     async def handle(self, method, params):
         if method != "tools/call":
             response = await self.catalog.handle(method, params)
-            if method == "initialize":
+            if method == "server/discover":
                 response["instructions"] = INSTRUCTIONS
             if method == "tools/list":
                 return describe(response, not params.get("cursor"))

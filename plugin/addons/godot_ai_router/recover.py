@@ -46,16 +46,7 @@ async def recover(pool, thread, branch):
             backend = Attach(backend_command(ROOT, thread))
             await backend.start()
             try:
-                await backend.request(
-                    "initialize",
-                    {
-                        "protocolVersion": "2025-03-26",
-                        "capabilities": {},
-                        "clientInfo": {"name": "godot-ai-router-recovery", "version": "1.0"},
-                    },
-                )
-                backend.send({"method": "notifications/initialized"})
-                await backend.request("tools/list", {})
+                await backend.request("server/discover", {})
                 stopped = await Editor(pool, lease.name, backend.call).stop()
             finally:
                 await backend.close()

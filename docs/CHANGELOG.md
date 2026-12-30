@@ -5,6 +5,15 @@ this file at the release's exact source commit, and its "What's Changed"
 section lists every merged pull request; this file keeps the part worth
 reading. Release engineering: [docs/releasing.md](releasing.md).
 
+## Unreleased
+
+- Start the MCP 2026-07-28 migration: Router and ProjectHub expose
+  `server/discover`, Attach pins the same protocol on HTTP, and the backend
+  refuses legacy HTTP versions. Legacy clients must upgrade.
+- `script/test-mcp2026.py` checks the minimal discovery, binding, scene read,
+  direct-editor comparison and release chain in a disposable Godot project,
+  with optional payload-free protocol evidence.
+
 ## 4.6.2 (2026-12-15)
 
 ### Added
