@@ -265,6 +265,12 @@ def _is_proven_pre_dispatch_failure(exc: BaseException) -> bool:
 
 
 def _is_transport_failure(exc: BaseException) -> bool:
+    # A received protocol rejection is conclusive, even when its HTTP 4xx
+    # status was recorded. Preserve the version/header error and never turn
+    # it into a retry or an ambiguous-write diagnosis.
+    chain = _exception_chain(exc)
+    if any(isinstance(item, MCPError) and item.code in (-32022, -32020, -32602) for item in chain):
+        return False
     transport_types = (
         httpx.TransportError,
         TimeoutError,
@@ -281,7 +287,7 @@ def _is_transport_failure(exc: BaseException) -> bool:
             and item.message == "SSE stream ended without a response"
             and item.data is None
         )
-        for item in _exception_chain(exc)
+        for item in chain
     )
 
 
@@ -576,6 +582,8 @@ def create_attach_proxy(
     from godot_ai.middleware.modern_protocol import ModernProtocolOnly
 
     proxy = FastMCP("Godot AI attach")
+    # A rejected protocol must fail visibly rather than becoming an empty catalog.
+    proxy.provider_error_strategy = "raise"
     proxy.add_provider(AttachProxyProvider(backend_client))
     from godot_ai.attach.subscriptions import AttachSubscriptions
 

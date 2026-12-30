@@ -198,7 +198,7 @@ def test_main_plumbs_pid_file_into_runtime_info(monkeypatch, tmp_path):
         "port": 8123,
         "path": "/mcp",
         "json_response": False,
-        "stateless_http": False,
+        "stateless_http": True,
         "host_origin_protection": False,
         "uvicorn_config": asgi.hardened_uvicorn_config(access_log=False),
     }
