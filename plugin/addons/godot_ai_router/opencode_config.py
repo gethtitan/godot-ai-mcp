@@ -22,7 +22,7 @@ def server(section):
     return {
         "type": "local",
         "command": [cfg["command"], *cfg["args"]],
-        "protocol": "legacy",
+        "protocol": "2026-07-28",
         "timeout": {
             "startup": cfg["startup_timeout_sec"] * 1000,
             "catalog": 60000,

@@ -24,7 +24,11 @@ def backend_command(root, thread):
             args = config["mcp_servers"]["godot-ai"]["args"]
         if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
             raise ValueError("Expected command arguments")
-        return args[args.index("uvx") :]
+        index = next((i for i, arg in enumerate(args)
+                      if arg.replace("\\", "/").split("/")[-1] == "router.py"), None)
+        if index is None or index + 1 == len(args):
+            raise ValueError("Expected a Router entry followed by its backend command")
+        return args[index + 1:]
     except (OSError, ValueError, TypeError, KeyError) as exc:
         raise RoutingError("Check the original project's godot-ai configuration.") from exc
 

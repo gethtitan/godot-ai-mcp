@@ -6,32 +6,44 @@
 
 ### 1. 把插件复制到游戏项目
 
-准备好 Godot 4.8、Git、Python 3.11–3.14 和 uvx。游戏项目应在 Git 仓库根目录，且已有至少一次提交。
+准备好 Godot 4.8、Git、Python 3.11–3.14 和 uv。游戏项目应在 Git 仓库根目录，且已有至少一次提交。
 
 1. [下载 enhanced 源码 ZIP](https://github.com/gethtitan/godot-ai-mcp/archive/refs/heads/enhanced.zip)，解压后打开 `plugin/addons/`。
 2. 把 `godot_ai` 和 `godot_ai_router` 两个文件夹完整复制到游戏项目的 `addons/` 下，保留 `.gdignore`。已有旧版请先看[升级和回退](#升级和回退)。
 3. 在 Godot 的「项目设置 → 插件」中只需启用 **Godot AI**，然后打开并保存一个场景。
 
-### 2. 配置你使用的客户端
+### 2. 安装匹配的本地 Python 后端
+
+本次破坏性升级只支持 MCP **2026-07-28**。旧的 PyPI `godot-ai==4.6.2` 不包含本次候选改动，不能继续使用旧配置里的 `uvx --from godot-ai==4.6.2`。先将候选源码或 wheel 安装到项目外的独立环境；以下路径替换为实际候选源码和环境位置。
+
+```powershell
+uv venv "D:\Tools\godot-ai-2026"
+uv pip install --python "D:\Tools\godot-ai-2026\Scripts\python.exe" "D:\Downloads\godot-ai-mcp-candidate"
+$backend = "D:\Tools\godot-ai-2026\Scripts\python.exe"
+```
+
+候选发布若提供 wheel，最后一个参数改为该 wheel 的完整路径。不要将后端环境建立在源码的临时工作树中。安装器的 `--backend-python` 默认使用运行安装器的解释器，写入配置时固定为绝对路径；该解释器必须已安装匹配后端。安装前会在隔离 Python 进程中检查新版后端模块，失败时停止且不改客户端配置。模块检查不替代下方的真实连接验证。
+
+### 3. 配置你使用的客户端
 
 在游戏项目的主工作树根目录（能看到 `project.godot` 的目录）打开 PowerShell。只运行你使用的客户端对应的命令。
 
 **Codex** 在每个新项目中运行一次，然后在该项目中新开 Codex 会话。
 
 ```powershell
-python -B addons/godot_ai_router/install.py
+python -B addons/godot_ai_router/install.py --backend-python $backend
 ```
 
 **OpenCode v2** 在每个新项目中运行一次，然后从项目根目录启动 OpenCode。若同时使用 Codex，把 `opencode` 换成 `all`。
 
 ```powershell
-python -B addons/godot_ai_router/install.py --client opencode
+python -B addons/godot_ai_router/install.py --client opencode --backend-python $backend
 ```
 
 **DeepSeek Harness 桌面版** 首次使用时，先打开一次桌面端并完全退出，再运行以下安装命令。已安装过的用户直接跳到下一条登记命令。
 
 ```powershell
-python -B addons/godot_ai_router/desktop.py install
+python -B addons/godot_ai_router/desktop.py install --backend-python $backend
 ```
 
 **每个项目都要登记，包括第一个。** 把 `mygame` 换成唯一的项目名，保留末尾表示当前目录的 `.`。
@@ -42,7 +54,7 @@ python -B addons/godot_ai_router/desktop.py add mygame .
 
 首次登记后重新打开桌面端。以后接入新项目，复制并启用插件后，在新项目根目录运行 `add` 即可，无需重启。
 
-### 3. 验证连接
+### 4. 验证连接
 
 在客户端新对话中发送下面这句话，确认返回的项目路径和场景正确。
 
@@ -50,7 +62,7 @@ python -B addons/godot_ai_router/desktop.py add mygame .
 
 ## 准备项目
 
-适用于 Windows 上的可信 Git 项目。仓库需要至少一次提交（可用 `git rev-parse --verify HEAD` 检查）。主工作树根目录应同时包含 `.git` 目录和 `project.godot`。准备 Godot 4.8、Git、Python 3.11–3.14 和 uvx。首次启动需要联网下载匹配的 Python 后端。无需 GDA。
+适用于 Windows 上的可信 Git 项目。仓库需要至少一次提交（可用 `git rev-parse --verify HEAD` 检查）。主工作树根目录应同时包含 `.git` 目录和 `project.godot`。准备 Godot 4.8、Git、Python 3.11–3.14 和 uv，并按快速上手安装候选后端。后端使用固定的本地 Python 环境，不会通过 uvx 下载旧版。无需 GDA。
 
 1. 下载 [enhanced 分支源码 ZIP](https://github.com/gethtitan/godot-ai-mcp/archive/refs/heads/enhanced.zip)，在项目外解压，进入 `plugin/addons/`。如果已有增强版发布包，直接进入包内的 `addons/`。Harness 需要 `godot_ai_router/desktop.py` 和 `project_hub.py`，旧包缺少这些文件时请用分支源码。
 2. 将 `godot_ai` 和 `godot_ai_router` 两个目录并排放进每个游戏的 `addons/`，保留 Router 的 `.gdignore`。已有旧版时先按下方升级步骤备份。打开项目，在「项目设置 → 插件」启用 Godot AI，打开并保存一个场景。Router 由 Python 启动，无需在 Godot 中启用。
@@ -59,7 +71,7 @@ python -B addons/godot_ai_router/desktop.py add mygame .
 ```powershell
 git --version
 python --version
-uvx --version
+uv --version
 $env:GODOT_AI_EDITOR = "D:\Tools\Godot_v4.8-stable_win64.exe"
 Test-Path $env:GODOT_AI_EDITOR  # 应返回 True
 ```
@@ -71,8 +83,8 @@ Test-Path $env:GODOT_AI_EDITOR  # 应返回 True
 使用支持线程 ID 的 Codex。上面的环境变量只影响当前 PowerShell 及其子进程。若需指定编辑器，请确保 Codex 也能读取该变量。默认依次查找 PATH、Program Files 下的 Godot 和脚本所在盘根目录。
 
 ```powershell
-python -B addons/godot_ai_router/install.py --dry-run
-python -B addons/godot_ai_router/install.py
+python -B addons/godot_ai_router/install.py --backend-python $backend --dry-run
+python -B addons/godot_ai_router/install.py --backend-python $backend
 codex mcp get godot-ai --json
 ```
 
@@ -82,11 +94,11 @@ codex mcp get godot-ai --json
 
 ## OpenCode v2 项目级配置
 
-已验证 Windows CLI v2.7.0。需要客户端在每次工具调用时提供 `ai.opencode/sessionID`。安装器使用旧版 MCP 握手（`protocol: "legacy"`），与 Codex 共用后端版本、端口和工作树池。无需单独配置端口或注册项目。
+Windows CLI v2.7.0 的配置 schema 支持显式 `protocol: "2026-07-28"`，安装器固定该值；不使用 `auto` 或 `legacy`。需要客户端在每次工具调用时提供 `ai.opencode/sessionID`。与 Codex 共用本地后端版本、端口和工作树池。无需单独配置端口或注册项目。静态版本检查不代表已完成真实客户端验收。
 
 ```powershell
-python -B addons/godot_ai_router/install.py --client opencode --dry-run
-python -B addons/godot_ai_router/install.py --client opencode
+python -B addons/godot_ai_router/install.py --client opencode --backend-python $backend --dry-run
+python -B addons/godot_ai_router/install.py --client opencode --backend-python $backend
 opencode debug config
 ```
 
@@ -101,7 +113,7 @@ opencode debug config
 
 ```powershell
 $tool = "addons/godot_ai_router/desktop.py"
-python -B $tool install
+python -B $tool install --backend-python $backend
 python -B $tool add mygame .
 python -B $tool list
 ```
@@ -113,7 +125,7 @@ python -B $tool add othergame "D:\Godot\othergame"
 python -B $tool list
 ```
 
-首次安装或升级后完全退出再打开桌面端。安装器将 Router 运行文件复制到 `%USERPROFILE%\.dsh\godot-ai-router`，备份并更新 `profiles/desktop/cordis.patch.yml`，设置了 `DSH_HOME` 时使用该根目录。无需额外启动 Web 服务。更换 Godot 可执行文件、Python、uvx 或共享后端端口后重新执行 `install`。
+首次安装或升级后完全退出再打开桌面端。安装器将 Router 运行文件复制到 `%USERPROFILE%\.dsh\godot-ai-router`，备份并更新 `profiles/desktop/cordis.patch.yml`，设置了 `DSH_HOME` 时使用该根目录。无需额外启动 Web 服务。更换 Godot 可执行文件、后端 Python 环境或共享端口后，重新执行 `install --backend-python <绝对路径>`。
 
 只登记可信 Git 主工作树。各项目和所用槽位都要启用与共享后端版本匹配的 Godot AI。安装器检查主工作树的插件版本。新增或移除登记后，下一次列举或绑定立即生效。移除前先释放该项目的会话。所有使用该入口的本地会话都能看见登记的项目和路径，绑定 ID 只用于分流。
 
@@ -134,6 +146,15 @@ python -B $tool list
 - 项目搬家时，先释放旧绑定，运行 `remove`，再用新路径 `add`。更换电脑时重新安装并登记本机路径。
 - 遇到 `Unknown binding_id` 时，重新绑定并使用新 ID。若返回了其他项目的路径，立即释放并核对登记表。
 
+## 协议升级与连接排查
+
+- Codex：使用支持逐请求 MCP 2026-07-28 元数据的版本。预研 CLI 0.178.0 含新版实现，仍须按实际流量验收。安装或迁移后在项目根目录新开会话。
+- OpenCode：重新安装时先 `--dry-run`，确认 `protocol` 为 `2026-07-28`，再追加 `--replace` 迁移旧条目；保留其他 MCP、环境变量和自定义超时。重新启动项目会话。客户端不识别该协议值时先升级客户端，禁止改回 legacy 或 auto。
+- Harness：预研桌面 0.4.0-rc.2 自动协商，没有已验证的公开 pin 选项。新版入口严格拒绝旧请求；自动协商成功与否以实际新版请求为准。用新版 `desktop.py install --backend-python $backend` 更新运行副本后完全退出并重启桌面端。
+- 收到要求 MCP 2026-07-28 的错误时，升级客户端和本地候选后端，重新运行安装预览并迁移，再新开会话。不要恢复旧握手、旧会话或回退配置。若新版仍失败，记录版本、启动方式和脱敏协议错误，保留未验收状态。
+- 安装验证分三层记录：配置与幂等性、用生成命令启动后的 `server/discover` / `tools/list` 与绑定说明、真实客户端到编辑器的读写和释放。前两层不能代替第三层。Codex CLI、OpenCode CLI 和 Harness 桌面必须分别取得实际请求证据。
+- 隔离测试必须将 `DSH_HOME` 指向临时目录。Harness Electron userData 和单实例锁并不随 `DSH_HOME` 隔离；真实桌面验收还需独立桌面配置/实例，不能操作日常实例来绕过。
+
 ## 多个工作树
 
 将两个目录和不含机器私密信息的项目配置随分支同步到各工作树。无需按槽位单独配置端口。Router 从 Git 登记的工作树中识别同级 `<项目名>-slots/slot-NN`。仅绑定已经切到任务分支的槽位。自定义布局时在主工作树创建 `.codex/godot-ai-router.toml`，路径相对主工作树。以下示例替换默认容器，并将一个历史目录命名为 slot-03。
@@ -146,7 +167,7 @@ slot-03 = "../legacy-three"
 
 ## 升级和回退
 
-增强版关闭官方在线自更新。先释放绑定、退出项目编辑器，备份两个目录和项目配置，再成对替换两个目录并重新预览安装。回退时恢复这两个目录和原配置，首次安装没有原配置时仅移除新增的服务器表。保留其他 MCP 配置和各工作树的 `.godot` 缓存。
+增强版关闭官方在线自更新。先释放绑定、退出项目编辑器，备份两个目录和项目配置，再成对替换两个目录、升级候选 Python 环境，并用相同的 `--backend-python` 重新预览安装。已有同名旧入口需确认预览后追加 `--replace`；再次安装应报告 Already configured，配置字节不变。回退时恢复这两个目录和原配置，首次安装没有原配置时仅移除新增的服务器表。保留其他 MCP 配置和各工作树的 `.godot` 缓存。
 
 Harness 升级后还要从新版目录运行 `python -B addons/godot_ai_router/desktop.py install` 并重启桌面端，更新用户目录中的副本。回退时同样用旧版安装器恢复，若旧版不含桌面入口，先用新版执行 `uninstall`。
 

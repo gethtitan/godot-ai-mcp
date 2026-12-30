@@ -3,7 +3,6 @@
 import asyncio
 import copy
 import json
-import os
 import sys
 import time
 
@@ -25,12 +24,11 @@ class Client:
         elif kind == "opencode":
             cfg = json.loads((lab.a / "opencode.json").read_bytes())
             entry = cfg["mcp"]["servers"]["godot-ai"]
-            # The simulator always sends modern requests. The installer migration
-            # has a separate gate; this suite exercises its generated command.
-            cmd = entry["command"]
+            check(entry.get("protocol") == "2026-07-28",
+                  "OpenCode must explicitly require MCP 2026-07-28")
+            cmd = list(entry["command"])
             cmd[2] = lab.a / cmd[2]
-            if os.environ.get("GODOT_AI_TEST_LOCAL_BACKEND") == "1":
-                cmd = [sys.executable, "-B", cmd[2], *lab.backend]
+            check(cmd[3:] == lab.backend, "OpenCode must run the installed candidate backend")
         elif kind == "hub":
             cmd = [sys.executable, "-B", ROUTER / "project_hub.py", lab.registry, *cmd]
         self.conn = Attach(cmd)
