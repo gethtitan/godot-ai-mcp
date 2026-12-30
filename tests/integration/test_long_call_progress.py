@@ -2,6 +2,8 @@
 
 import asyncio
 import contextlib
+import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -21,12 +23,46 @@ async def progress_backend(tmp_path):
     script = Path(__file__).with_name("progress_server.py")
     with (tmp_path / "backend.log").open("wb") as log:
         process = subprocess.Popen([sys.executable, str(script), "backend", str(port)],
+                                   env={**os.environ, "PROGRESS_PROJECT_ROOT": str(tmp_path)},
                                    stdout=log, stderr=log)
         try:
             await _wait_port_open(port)
             yield port, script
         finally:
             _terminate_test_process(process)
+
+
+async def test_project_hub_preserves_progress_without_accepting_caller_identity(
+    progress_backend, tmp_path,
+):
+    port, script = progress_backend
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=Fixture",
+                    "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+                    "commit", "--allow-empty", "-qm", "Fixture"], check=True)
+    (tmp_path / "project.godot").touch()
+    registry = tmp_path / "projects.json"
+    registry.write_text(json.dumps({"game": str(tmp_path.resolve())}), encoding="utf8")
+    transport = StdioTransport(sys.executable, [str(script), "hub", str(registry), str(port)])
+    observed = []
+
+    async def progress(value, total, message):
+        observed.append((value, message))
+
+    async with Client(transport, mode="2026-07-28", timeout=10) as client:
+        bound = await client.call_tool("workspace_bind", {"project": "game", "workspace": "main"})
+        key = bound.data["binding_id"]
+        try:
+            completed = await client.call_tool("wait", {
+                "binding_id": key, "label": "harness-long", "seconds": 0.2,
+            }, progress_handler=progress, meta={
+                "threadId": "forged", "ai.opencode/sessionID": "conflict",
+                "x-codex-turn-metadata": {"thread_id": "another-forgery"},
+            })
+            assert completed.data == {"label": "harness-long"}
+            assert observed == [(0, "harness-long"), (1, "harness-long")]
+        finally:
+            await client.call_tool("workspace_release", {"binding_id": key})
 
 
 async def test_stdio_cancel_closes_only_target_http_stream_and_forwards_progress(progress_backend):

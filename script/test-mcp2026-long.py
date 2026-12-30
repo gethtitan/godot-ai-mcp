@@ -1,5 +1,6 @@
 """Real 35-second checkpointed Godot test with request-scoped progress evidence."""
 
+import argparse
 import asyncio
 import json
 import os
@@ -18,7 +19,7 @@ from lab import Lab  # noqa: E402
 from protocol import Client, check  # noqa: E402
 
 
-async def main():
+async def main(entry="router"):
     os.environ["GODOT_AI_TEST_LOCAL_BACKEND"] = "1"
     lab = Lab()
     lab.prepare(lab.a, "LongRoot", "2D")
@@ -38,12 +39,18 @@ async def main():
         '\t\t\tassert_eq(checkpoint.call(), "")\n'
         '\t\tOS.delay_msec(20)\n'
         '\tassert_true(EditorInterface.get_edited_scene_root() != null)\n', encoding="utf8")
-    command = ["-B", str(lab.a / "addons/godot_ai_router/router.py"), *map(str, lab.backend)]
+    module = "project_hub" if entry == "hub" else "router"
+    command = ["-B", str(lab.a / f"addons/godot_ai_router/{module}.py")]
+    if entry == "hub":
+        command.append(str(lab.registry))
+    command.extend(map(str, lab.backend))
     router = McpClient(StdioTransport(sys.executable, command, env=dict(os.environ)),
                        mode="2026-07-28", timeout=100)
     direct = Client(lab, "direct")
-    meta = {"threadId": "long-call"}
-    report = {"completed": False, "cleanup_errors": [], "engine": lab.version, "progress": []}
+    meta = {"threadId": "long-call"} if entry == "router" else {}
+    call_args = {}
+    report = {"completed": False, "cleanup_errors": [], "engine": lab.version,
+              "entry": entry, "progress": []}
     bound = False
 
     async def progress(value, total, message):
@@ -53,10 +60,14 @@ async def main():
         await direct.start()
         async with router:
             try:
-                await router.call_tool("workspace_bind", {"workspace": "main"}, meta=meta)
+                binding = await router.call_tool("workspace_bind", {
+                    "workspace": "main", **({"project": "a"} if entry == "hub" else {}),
+                }, meta=meta)
+                if entry == "hub":
+                    call_args = {"binding_id": binding.data["binding_id"]}
                 bound = True
                 started = time.monotonic()
-                result = await router.call_tool("test_run", {"suite": "modern_long"},
+                result = await router.call_tool("test_run", {"suite": "modern_long", **call_args},
                                                 meta=meta, progress_handler=progress)
                 report["seconds"] = round(time.monotonic() - started, 2)
                 report["result"] = result.data
@@ -69,7 +80,7 @@ async def main():
             finally:
                 if bound:
                     try:
-                        await router.call_tool("workspace_release", {}, meta=meta)
+                        await router.call_tool("workspace_release", call_args, meta=meta)
                     except Exception as exc:
                         report["cleanup_errors"].append(str(exc))
                     bound = False
@@ -92,4 +103,6 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--entry", choices=("router", "hub"), default="router")
+    asyncio.run(main(parser.parse_args().entry))

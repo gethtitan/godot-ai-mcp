@@ -7,6 +7,10 @@ reading. Release engineering: [docs/releasing.md](releasing.md).
 
 ## Unreleased
 
+- Preserve request-scoped progress through ProjectHub without trusting caller
+  identity metadata. Harness backend upgrades now list every registered project
+  requiring explicit re-registration and confirm each project's backend path.
+
 - Use the explicitly installed MCP 2026 backend for independent editor startup;
   keep its interpreter in each worktree's local `.godot` cache instead of falling
   back to the published pre-migration package. Discovery now supplies explicit

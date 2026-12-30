@@ -71,6 +71,7 @@ def merge_profile(original, entry):
 def register(registry, name, root):
     old = registry.read_bytes() if registry.exists() else b""
     projects = read_projects(registry) if old else {}
+    backend_python = None
     if not name.strip():
         raise ValueError("Provide a project name")
     if root is None:
@@ -97,16 +98,21 @@ def register(registry, name, root):
             raise ValueError(f"{name} needs Godot AI {expected}, found {version}")
         backend = registry.parent / "backend.json"
         if backend.is_file():
-            configure_editor_backend(root, json.loads(backend.read_text(encoding="utf8"))["python"])
+            backend_python = json.loads(backend.read_text(encoding="utf8"))["python"]
+            configure_editor_backend(root, backend_python)
         projects[name] = root
     data = json.dumps(projects, default=str, ensure_ascii=False, indent=2) + "\n"
     store(registry, data.encode("utf8"), old)
+    if backend_python:
+        print(f"Verified editor backend: {name} ({root}) -> {backend_python}")
 
 
 def configure(home, remove=False, backend_python=None):
     profile = home / "profiles/desktop/cordis.patch.yml"
     base = home / "godot-ai-router"
     original = profile.read_bytes() if profile.exists() else b""
+    registry = base / "projects.json"
+    projects = read_projects(registry) if not remove and registry.exists() else {}
     entry = None
     if not remove:
         if not profile.parent.is_dir():
@@ -145,6 +151,13 @@ def configure(home, remove=False, backend_python=None):
             store(base / "projects.json", b"{}\n", b"")
     store(profile, updated, original, base / "backups")
     print("Desktop profile:", profile)
+    if projects:
+        print("Project editor backends are not migrated automatically. Before restarting editors, "
+              "run desktop.py add NAME ROOT for each project below, using the exact name/root "
+              "after verifying it is trusted. Check each 'Verified editor backend' result. "
+              "Remove stale or untrusted registrations with desktop.py remove NAME.")
+        for name, root in projects.items():
+            print(f"Re-register project: {name} ({root})")
 
 
 def main():

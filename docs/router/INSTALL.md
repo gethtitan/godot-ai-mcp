@@ -131,6 +131,16 @@ python -B $tool list
 
 首次安装或升级后完全退出再打开桌面端。安装器将 Router 运行文件复制到 `%USERPROFILE%\.dsh\godot-ai-router`，备份并更新 `profiles/desktop/cordis.patch.yml`，设置了 `DSH_HOME` 时使用该根目录。无需额外启动 Web 服务。更换 Godot 可执行文件、后端 Python 环境或共享端口后，重新执行 `install --backend-python <绝对路径>`。
 
+`install` 只更新共享入口和当前工作树的独立启动记录，不自动向登记表中的其他工程写文件。每次安装会逐项输出 `Re-register project: 名称 (路径)`。更换后端后，先关闭相关编辑器，核对每个路径仍是可信的主工作树，然后逐一执行下面的命令；不能仅重新登记当前项目。失效或不可信的登记用 `remove 名称` 移除。
+
+```powershell
+python -B $tool add mygame "D:\Godot\mygame"
+python -B $tool add othergame "D:\Godot\othergame"
+python -B $tool list
+```
+
+每次 `add` 都会重新检查 Git 主工作树和插件版本，写入该工程的 `.godot/godot-ai/backend.json`，成功后输出 `Verified editor backend: 名称 (路径) -> Python路径`。逐项核对均指向新的 `$backend`，再重启编辑器和 Harness，并按「验证与排障」分别绑定和释放各项目。已有槽位仍需在对应工作树重新运行项目安装器来更新独立启动记录；共享入口切换不代表所有工程和槽位均已迁移。
+
 只登记可信 Git 主工作树。各项目和所用槽位都要启用与共享后端版本匹配的 Godot AI。安装器检查主工作树的插件版本。新增或移除登记后，下一次列举或绑定立即生效。移除前先释放该项目的会话。所有使用该入口的本地会话都能看见登记的项目和路径，绑定 ID 只用于分流。
 
 1. 调用 `workspace_projects()`，用工作目录核对项目名。

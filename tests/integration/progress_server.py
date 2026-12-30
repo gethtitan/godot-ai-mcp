@@ -1,7 +1,9 @@
 """Disposable real HTTP peer (or stdio Attach) for long-call contract checks."""
 
 import asyncio
+import os
 import sys
+from pathlib import Path
 
 from fastmcp import Context, FastMCP
 
@@ -10,7 +12,7 @@ if sys.argv[1] == "backend":
     active, cancelled, completed = set(), [], []
 
     @mcp.tool
-    async def wait(ctx: Context, label: str, seconds: float) -> dict:
+    async def wait(ctx: Context, label: str, seconds: float, session_id: str = "") -> dict:
         active.add(label)
         try:
             await ctx.session.report_progress(0, message=label)
@@ -28,8 +30,31 @@ if sys.argv[1] == "backend":
     async def status() -> dict:
         return {"active": sorted(active), "cancelled": cancelled, "completed": completed}
 
+    @mcp.tool
+    async def session_manage(op: str = "list", session_id: str = "") -> dict:
+        return {"sessions": [{"project_path": os.environ["PROGRESS_PROJECT_ROOT"],
+                              "session_id": "progress-editor", "editor_pid": 123,
+                              "readiness": "ready"}]}
+
     mcp.run(transport="streamable-http", host="127.0.0.1", port=int(sys.argv[2]),
             show_banner=False)
+elif sys.argv[1] == "hub":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]
+                           / "plugin/addons/godot_ai_router"))
+    from project_hub import ProjectHub
+    from transport import Attach, serve
+
+    async def hub():
+        attach = Attach([sys.executable, __file__, "attach", sys.argv[3]])
+        await attach.start()
+        project_hub = ProjectHub(Path(sys.argv[2]), attach)
+        try:
+            await serve(project_hub.handle)
+        finally:
+            await project_hub.close()
+            await attach.close()
+
+    asyncio.run(hub())
 else:
     from godot_ai import __version__
     from godot_ai.attach.ensure import BackendStatus

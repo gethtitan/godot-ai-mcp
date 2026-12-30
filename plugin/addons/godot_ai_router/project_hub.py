@@ -114,7 +114,7 @@ class ProjectHub:
                 raise RoutingError("Registration changed. Release and bind again.")
         router.allowed = self.catalog.allowed
         try:
-            response = await self.invoke(router, key, name, args)
+            response = await self.invoke(router, key, name, args, params.get("_meta"))
             if name == "workspace_bind":
                 if response.get("isError"):
                     await self.release(key)
@@ -132,9 +132,15 @@ class ProjectHub:
                 await self.release(key)
             raise
 
-    async def invoke(self, router, key, name, args):
+    async def invoke(self, router, key, name, args, meta=None):
+        # Only the Hub's opaque binding chooses identity. Forward the request's
+        # progress token, never caller-supplied Codex/OpenCode identity metadata.
+        routed_meta = {"threadId": key}
+        token = (meta or {}).get("progressToken")
+        if type(token) in (str, int):
+            routed_meta["progressToken"] = token
         return await router.handle(
-            "tools/call", {"name": name, "arguments": args, "_meta": {"threadId": key}}
+            "tools/call", {"name": name, "arguments": args, "_meta": routed_meta}
         )
 
     async def release(self, key):

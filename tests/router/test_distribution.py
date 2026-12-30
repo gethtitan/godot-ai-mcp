@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugin/addons/godo
 
 import opencode_config
 from desktop import configure, merge_profile, register
+from editors import editor_binary
 from install import install, template
 from recover import backend_command
 from workspaces import Pool, RoutingError
@@ -107,6 +108,59 @@ class Distribution(unittest.TestCase):
             register(path, "alias", self.root)
         register(path, "game", None)
         self.assertEqual(json.loads(path.read_bytes()), {})
+
+    def test_desktop_backend_upgrade_requires_each_project_to_be_registered_again(self):
+        home = self.root.parent / "isolated-dsh"
+        profile = home / "profiles/desktop/cordis.patch.yml"
+        profile.parent.mkdir(parents=True)
+        profile.write_bytes(b"- id: unrelated\n  config: {}\n")
+        configure(home, backend_python=Path(sys._base_executable))
+        registry = home / "godot-ai-router/projects.json"
+        projects = {"first": self.root, "second": self.root.parent / "other-game"}
+        for name, root in projects.items():
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            (root / "project.godot").touch()
+            cfg = root / "addons/godot_ai/plugin.cfg"
+            cfg.parent.mkdir(parents=True)
+            cfg.write_bytes((ROOT / "plugin/addons/godot_ai/plugin.cfg").read_bytes())
+            register(registry, name, root)
+        shutil.copytree(ROOT / "plugin/addons/godot_ai_router",
+                        self.root / "addons/godot_ai_router")
+        # A stale/untrusted registration must never cause install to write there.
+        untrusted = self.root.parent / "untrusted"
+        registered = json.loads(registry.read_text(encoding="utf8"))
+        registered["untrusted"] = str(untrusted)
+        registry.write_text(json.dumps(registered), encoding="utf8")
+        script = self.root / "addons/godot_ai_router/desktop.py"
+
+        def run(*args):
+            done = subprocess.run([sys.executable, "-B", str(script), *args],
+                                  env={**os.environ, "DSH_HOME": str(home),
+                                       "GODOT_AI_EDITOR": str(editor_binary())},
+                                  capture_output=True, text=True, timeout=40)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return done.stdout
+
+        before = (projects["second"] / ".godot/godot-ai/backend.json").read_bytes()
+        output = run("install", "--backend-python", sys.executable)
+        for name, root in {**projects, "untrusted": untrusted}.items():
+            self.assertIn(f"Re-register project: {name}", output)
+            self.assertIn(str(root), output)
+        self.assertEqual((projects["second"] / ".godot/godot-ai/backend.json").read_bytes(), before)
+        self.assertFalse(untrusted.exists())
+        for name, root in projects.items():
+            output = run("add", name, str(root))
+            self.assertIn(f"Verified editor backend: {name}", output)
+            backend = root / ".godot/godot-ai/backend.json"
+            self.assertEqual(json.loads(backend.read_text(encoding="utf8")), {
+                "protocol": "2026-07-28", "python": str(Path(sys.executable).resolve()),
+            })
+        managed = [profile, registry, home / "godot-ai-router/backend.json",
+                   *(root / ".godot/godot-ai/backend.json" for root in projects.values())]
+        snapshot = [path.read_bytes() for path in managed]
+        run("install", "--backend-python", sys.executable)
+        self.assertEqual([path.read_bytes() for path in managed], snapshot)
+        self.assertFalse(untrusted.exists())
 
     def test_migrate(self):
         original = (
