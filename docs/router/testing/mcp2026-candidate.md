@@ -138,6 +138,12 @@ r15 合入审查修复后另跑 Router 63 项、Hub 进度与取消 3 项、真�
 为 completed=true、cleanup_errors=[]。下表全量结果为审查前完成的源码基线；
 不能把它当作对之后每次变更重新跑过全量的声明。
 
+r15 补充全量非编辑器已完成：3530 通过、75 跳过、116 未选，10 subtests，
+371.97 秒。另以 SDK 测试客户端经 ProjectHub 跑真实 Godot 长检查点测试：
+35.21 秒、1 通过/0 失败、8 条进度，completed=true、cleanup_errors=[]
+（`godot-enhanced-ixn6li1r/long-report.json`）。这是 Hub 进度修复的真实编辑器
+覆盖，不冒充 Harness CLI 或桌面 UI 的长任务验收。两份补充结果已归档到 r15。
+
 | 检查 | 结果 |
 | --- | --- |
 | Router 单测 | 62 通过 |
