@@ -6,6 +6,9 @@ Top-level: ``test_run`` (high-traffic). ``results_get`` collapses into
 
 from __future__ import annotations
 
+import asyncio
+import time
+
 from fastmcp import Context, FastMCP
 
 from godot_ai.handlers import testing as testing_handlers
@@ -54,6 +57,9 @@ def register_testing_tools(mcp: FastMCP) -> None:
         Long suites are safe — the editor services the MCP transport
         between tests — but one single test blocking the main thread for
         20s+ can still drop the session. Not allowed inside batch_execute.
+        Request progress reports elapsed waiting time, not completed test
+        counts. Cancelling stops waiting; editor tests may continue. Inspect
+        test_manage(op="results_get") and editor state before retrying.
 
         The response includes ``edited_scene`` (the scene currently open in
         the editor). Many suites assume the project's main scene is open; if
@@ -70,13 +76,29 @@ def register_testing_tools(mcp: FastMCP) -> None:
             session_id: Optional Godot session to target. Empty = active session.
         """
         runtime = DirectRuntime.from_context(ctx, session_id=session_id or None)
-        return await testing_handlers.test_run(
+        started = time.monotonic()
+        message = (
+            "Waiting for Godot test execution. Cancelling stops waiting; "
+            "editor tests may continue."
+        )
+        await ctx.session.report_progress(0, message=message)
+        run = asyncio.create_task(testing_handlers.test_run(
             runtime,
             suite=suite,
             test_name=test_name,
             exclude_test_name=exclude_test_name,
             verbose=verbose,
-        )
+        ))
+        try:
+            while True:
+                done, _ = await asyncio.wait({run}, timeout=5)
+                if done:
+                    return run.result()
+                await ctx.session.report_progress(time.monotonic() - started, message=message)
+        finally:
+            if not run.done():
+                run.cancel()
+            await asyncio.gather(run, return_exceptions=True)
 
     register_manage_tool(
         mcp,

@@ -14,6 +14,7 @@ import anyio
 import httpx2 as httpx
 from fastmcp import Client, FastMCP
 from fastmcp.client.transports import StreamableHttpTransport
+from fastmcp.server.dependencies import get_context
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.server.providers.proxy import ProxyProvider, ProxyTool
 from mcp.shared.exceptions import MCPError
@@ -135,9 +136,13 @@ class AttachProxyTool(ProxyTool):
     """Proxy one backend tool while preserving its complete MCP error result."""
 
     async def run(self, arguments: dict[str, Any], context: Any = None) -> ToolResult:
+        context = context or get_context()
         backend_name = self._backend_name or self.name
         client = await self._get_client()
         async with client:
+            async def forward_progress(progress, total, message):
+                await context.session.report_progress(progress, total, message)
+
             meta: dict[str, Any] | None = None
             if context is not None and hasattr(context, "request_context"):
                 request_meta = getattr(context.request_context, "meta", None)
@@ -147,6 +152,7 @@ class AttachProxyTool(ProxyTool):
                 name=backend_name,
                 arguments=arguments,
                 meta=meta,
+                progress_handler=forward_progress,
             )
         result_type = GodotCommandErrorToolResult if result.is_error else ToolResult
         return result_type(
