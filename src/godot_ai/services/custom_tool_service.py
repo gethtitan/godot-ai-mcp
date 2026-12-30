@@ -78,7 +78,8 @@ class CustomToolDefinition(BaseModel):
 class CustomToolService:
     _instance: CustomToolService | None = None
 
-    def __init__(self):
+    def __init__(self, notify_tools_changed=None):
+        self._notify_tools_changed = notify_tools_changed
         CustomToolService._instance = self
         ## godot: session_id -> {tool_name -> definition}. Per-session so a
         ## disconnecting godot editor drops ONLY its own tools (multiple editors
@@ -236,6 +237,9 @@ class CustomToolService:
         dispatch. ``gather`` returns once every send has completed or
         timed out — fast clients don't wait for the slowest beyond its cap.
         """
+        if self._notify_tools_changed is not None:
+            await self._notify_tools_changed()
+            return
         sessions = list(self._mcp_sessions)
         if not sessions:
             return

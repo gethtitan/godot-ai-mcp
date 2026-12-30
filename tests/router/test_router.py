@@ -125,7 +125,13 @@ class RoutingTests(unittest.IsolatedAsyncioTestCase):
             self.sent.append((name, args))
             return result({"ok": True})
 
-        self.router = Router(self.pool, Mock(call=call))
+        async def request(method, params):
+            return {"tools": [
+                {"name": name, "inputSchema": {"properties": {"session_id": {}}}}
+                for name in self.router.allowed
+            ]}
+
+        self.router = Router(self.pool, Mock(call=call, request=request))
         self.router.cache.REFRESH = 60  # Only the timer test depends on wall time.
         self.addAsyncCleanup(self.router.cache.close)
         self.router.allowed = {"test_run", "test_manage", "session_manage", "editor_manage"}

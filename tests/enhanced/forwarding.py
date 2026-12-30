@@ -7,15 +7,22 @@ from workspaces import Pool
 
 
 class Recorder:
-    def __init__(self, root):
+    def __init__(self, root, names):
         self.session = {
             "session_id": "pinned",
             "project_path": str(root),
             "editor_pid": 123,
             "readiness": "ready",
         }
+        self.tools = [
+            {"name": name, "inputSchema": {"properties": {"session_id": {}}}}
+            for name in names
+        ]
         self.calls = []
         self.response = None
+
+    async def request(self, method, params):
+        return {"tools": self.tools}
 
     async def call(self, name, args, meta=None):
         if name == "session_manage" and args.get("op") == "list":
@@ -25,7 +32,7 @@ class Recorder:
 
 
 async def replay(lab, names):
-    recorder = Recorder(lab.a)
+    recorder = Recorder(lab.a, names)
     allowed = set(names) - {"session_activate"}
     for hub_mode in (False, True):
         router = ProjectHub(lab.registry, recorder) if hub_mode else Router(Pool(lab.a), recorder)

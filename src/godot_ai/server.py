@@ -718,7 +718,7 @@ def create_server(
         ## singleton via get_instance(), which raises if nothing built it.
         ## Custom-tool catalog + tools/list_changed broadcast (fed by the
         ## TrackMcpSessions middleware registered below).
-        custom_tool_service = CustomToolService()
+        custom_tool_service = CustomToolService(notify_tools_changed=mcp.notify_tools_changed)
         if "custom" not in exclude:
             ## First-class registration for promoted specs — hooks the
             ## catalog so every WS push/disconnect re-syncs the FastMCP

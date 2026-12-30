@@ -7,6 +7,10 @@ reading. Release engineering: [docs/releasing.md](releasing.md).
 
 ## Unreleased
 
+- Router and ProjectHub allow authorized tools before listing the catalog.
+  MCP 2026-07-28 subscriptions now propagate dynamic tool additions, removals
+  and refreshes across the backend, Attach and both routing entry points.
+
 - Reject conflicting or malformed conversation identities before selecting an
   editor, and reserve ProjectHub binding identities so other client routes
   cannot release them. The isolation lab records seven concurrent client

@@ -32,6 +32,7 @@ class Attach:
         self.command = command
         self.ids = itertools.count(1)
         self.pending = {}
+        self.subscriptions = {}
 
     async def start(self):
         self.proc = await asyncio.create_subprocess_exec(
@@ -47,20 +48,44 @@ class Attach:
             async for line in self.proc.stdout:
                 msg = json.loads(line)
                 if "method" in msg:
+                    sid = (msg.get("params", {}).get("_meta") or {}).get(
+                        "io.modelcontextprotocol/subscriptionId"
+                    )
+                    queue = self.subscriptions.get(sid)
+                    if queue is not None:
+                        try:
+                            queue.put_nowait(msg)
+                        except asyncio.QueueFull:
+                            # End a slow stream rather than block unrelated callers.
+                            self.subscriptions.pop(sid, None)
+                            while not queue.empty():
+                                queue.get_nowait()
+                            queue.put_nowait(RoutingError("Subscription backlog full. Re-listen."))
+                        continue
                     if "id" in msg:
                         self.send(
                             {"id": msg["id"], "error": {"code": -32601, "message": "Unsupported"}}
                         )
-                    elif msg["method"] in (
-                        "notifications/progress",
-                        "notifications/tools/list_changed",
-                    ):
+                    elif msg["method"] == "notifications/progress":
                         emit(msg)
+                    continue
+                queue = self.subscriptions.get(msg.get("id"))
+                if queue is not None:
+                    if queue.full():
+                        while not queue.empty():
+                            queue.get_nowait()
+                        queue.put_nowait(RoutingError("Subscription backlog full. Re-listen."))
+                    else:
+                        queue.put_nowait(msg)
                     continue
                 future = self.pending.get(msg.get("id"))
                 if future and not future.done():
                     future.set_result(msg)
         finally:
+            for queue in self.subscriptions.values():
+                while not queue.empty():
+                    queue.get_nowait()
+                queue.put_nowait(RoutingError("Subscription lost. Re-listen and refresh tools."))
             for future in self.pending.values():
                 if not future.done():
                     future.set_exception(
@@ -98,6 +123,33 @@ class Attach:
             raise
         finally:
             del self.pending[key]
+
+    async def listen(self, params):
+        if self.reader.done():
+            raise RoutingError("Godot AI attach exited. Reconnect MCP.")
+        if len(self.subscriptions) >= 128:
+            raise RoutingError("Subscription limit reached. Close an existing subscription.")
+        key = next(self.ids)
+        queue = asyncio.Queue(maxsize=128)
+        self.subscriptions[key] = queue
+        params = dict(params)
+        params["_meta"] = {
+            **params.get("_meta", {}), VERSION_KEY: VERSION, CAPABILITIES_KEY: {},
+        }
+        self.send({"id": key, "method": "subscriptions/listen", "params": params})
+        try:
+            while True:
+                message = await queue.get()
+                if isinstance(message, Exception):
+                    raise message
+                if "error" in message:
+                    raise ProtocolError(message["error"])
+                yield message
+                if "result" in message:
+                    return
+        finally:
+            self.subscriptions.pop(key, None)
+            self.send({"method": "notifications/cancelled", "params": {"requestId": key}})
 
     async def call(self, name, args, meta=None):
         params = {"name": name, "arguments": args}
@@ -140,6 +192,25 @@ async def serve(handler):
                         },
                     }
                 )
+                return
+            if method == "subscriptions/listen":
+                stream = handler.__self__.listen(params)
+                try:
+                    async for message in stream:
+                        message = dict(message)
+                        field = "params" if "method" in message else "result"
+                        if field in message:
+                            body = dict(message[field])
+                            body["_meta"] = {
+                                **body.get("_meta", {}),
+                                "io.modelcontextprotocol/subscriptionId": key,
+                            }
+                            message[field] = body
+                        if "id" in message:
+                            message["id"] = key
+                        emit(message)
+                finally:
+                    await stream.aclose()
                 return
             result = await handler(method, params)
             result = {**result, "resultType": "complete"}
