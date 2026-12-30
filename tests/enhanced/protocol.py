@@ -58,6 +58,7 @@ class Client:
             params["_meta"] = {"ai.opencode/sessionID": thread}
         start = time.monotonic()
         reply = await self.conn.request("tools/call", params, 115)
+        check(reply.get("resultType") == "complete", "Expected complete MCP resultType")
         elapsed = round(time.monotonic() - start, 2)
         err = bool(reply.get("isError"))
         data = reply.get("structuredContent") or {}
@@ -69,11 +70,23 @@ class Client:
             return str(reply.get("content"))
         if name == "editor_screenshot":
             import base64
+            import io
+
+            from PIL import Image
 
             blocks = [b for b in reply["content"] if b["type"] == "image"]
             check(blocks, "Missing screenshot")
             image = base64.b64decode(blocks[0]["data"], validate=True)
-            check(image.startswith(b"\x89PNG") or image.startswith(b"\xff\xd8"), "Bad image")
+            try:
+                with Image.open(io.BytesIO(image)) as decoded:
+                    decoded.load()
+                    check(decoded.width > 0 and decoded.height > 0, "Empty screenshot")
+                    check(
+                        Image.MIME.get(decoded.format) == blocks[0]["mimeType"],
+                        "Screenshot MIME does not match decoded image",
+                    )
+            except OSError as exc:
+                raise AssertionError(f"Cannot decode screenshot: {exc}") from exc
             return blocks[0]["mimeType"]
         return data
 

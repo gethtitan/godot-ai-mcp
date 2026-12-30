@@ -14,6 +14,14 @@ VERSION_KEY = "io.modelcontextprotocol/protocolVersion"
 CAPABILITIES_KEY = "io.modelcontextprotocol/clientCapabilities"
 
 
+class ProtocolError(Exception):
+    """An upstream JSON-RPC error, distinct from a tool execution failure."""
+
+    def __init__(self, error):
+        self.error = error
+        super().__init__(error.get("message", "Upstream protocol error"))
+
+
 def emit(message):
     sys.stdout.buffer.write(json.dumps(message, ensure_ascii=False).encode() + b"\n")
     sys.stdout.buffer.flush()
@@ -77,7 +85,7 @@ class Attach:
             self.send({"id": key, "method": method, "params": params})
             msg = await asyncio.wait_for(future, timeout)
             if "error" in msg:
-                raise RoutingError(str(msg["error"]))
+                raise ProtocolError(msg["error"])
             boundary = (
                 "client-router"
                 if any(str(arg).endswith(("router.py", "project_hub.py")) for arg in self.command)
@@ -136,6 +144,8 @@ async def serve(handler):
             result = await handler(method, params)
             result = {**result, "resultType": "complete"}
             emit({"jsonrpc": "2.0", "id": key, "result": result})
+        except ProtocolError as exc:
+            emit({"jsonrpc": "2.0", "id": key, "error": exc.error})
         except Exception as exc:
             emit(
                 {

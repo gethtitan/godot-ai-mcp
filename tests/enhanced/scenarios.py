@@ -3,11 +3,13 @@
 import asyncio
 import json
 import subprocess
+import uuid
 
 from editors import started
 from forwarding import replay
 from lab import git
 from protocol import check, compare
+from transport import ProtocolError
 
 
 async def catalog(lab, native, codex, hub):
@@ -17,7 +19,15 @@ async def catalog(lab, native, codex, hub):
     check("Unavailable" in await codex.call("session_activate", fail=True), "Activation exposed")
     await codex.call("editor_state", session_id="wrong", fail=True)
     await hub.call("editor_state", binding_id="unknown", fail=True)
-    return {"native": len(names), "forwarded": count, "hidden": ["session_activate"]}
+    for client in (native, codex, hub):
+        try:
+            await client.conn.request("result-integrity/unknown", {})
+        except ProtocolError as exc:
+            check(exc.error["code"] == -32601, exc.error)
+        else:
+            raise AssertionError("Unknown method must be a protocol error, not a tool result")
+    return {"native": len(names), "forwarded": count, "hidden": ["session_activate"],
+            "result_variants_per_tool": 3, "protocol_errors": 3}
 
 
 async def baseline(lab, native, codex, hub):
@@ -40,23 +50,31 @@ async def baseline(lab, native, codex, hub):
             check(first["godot_version"].startswith("4.8"), first["godot_version"])
     log = lab.a / ".git/godot-ai-router/main.log"
     diagnostics = {}
+    markers = []
     for client, kwargs, label in [(native, pin, "Direct"), (codex, {}, "Routed")]:
-        created = await client.call("node_create", type="Node", name=label, **kwargs)
-        check(created["path"].endswith("/" + label), created)
+        marker = label + "_" + uuid.uuid4().hex
+        markers.append(marker)
+        created = await client.call("node_create", type="Node", name=marker, **kwargs)
+        check(created["path"].endswith("/" + marker), created)
         offset = log.stat().st_size
         await client.call("scene_save", **kwargs)
         check(
-            label in (lab.a / "MainA.tscn").read_text(encoding="utf-8"),
-            f"Missing {label} disk write",
+            marker in (lab.a / "MainA.tscn").read_text(encoding="utf-8"),
+            f"Missing {marker} disk write",
         )
         lines = log.read_bytes()[offset:].decode("utf8", "replace").splitlines()
         diagnostics[label] = [line for line in lines if "ERROR:" in line]
     check(diagnostics["Direct"] == diagnostics["Routed"], diagnostics)
-    expect = {"MainA", "Direct", "Routed"}
+    await codex.call("scene_manage", op="close", params={"path": "res://MainA.tscn"})
+    await native.session(lab.a, "no_scene")
+    await native.call("scene_open", path="res://MainA.tscn", **pin)
+    await native.session(lab.a, "ready")
+    expect = {"MainA", *markers}
     for client, kwargs in [(native, pin), (codex, {})]:
         tree = await client.call("scene_get_hierarchy", **kwargs)
         check({n["name"] for n in tree["nodes"]} == expect, tree)
-    return {"same_editor": True, "writes_verified": 2, "save_diagnostics": diagnostics}
+    return {"same_editor": True, "writes_verified": 2, "reopened": True,
+            "unique_nodes": markers, "save_diagnostics": diagnostics}
 
 
 async def states(lab, native, codex, hub):
@@ -66,6 +84,10 @@ async def states(lab, native, codex, hub):
         await client.call("scene_manage", op="close", params={"path": path}, **kwargs)
         await native.session(lab.a, "no_scene")
         check((await codex.call("workspace_status"))["readiness"] == "no_scene", "Missing no_scene")
+        refusal = await client.call(
+            "node_create", type="Node", name="NoSceneWrite", fail=True, **kwargs
+        )
+        check("EDITOR_NOT_READY" in refusal or "NO_SCENE" in refusal, refusal)
         await asyncio.wait_for(client.call("scene_open", path=path, **kwargs), 12)
         await native.session(lab.a, "ready")
     await codex.call("project_run", autosave=False)
