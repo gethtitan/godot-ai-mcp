@@ -1,6 +1,7 @@
 """Project MCP entry point. Stdio is reserved for protocol traffic."""
 
 import asyncio
+import copy
 import json
 import sys
 from pathlib import Path
@@ -54,7 +55,7 @@ def result(data, error=False):
 
 def catalog(tools):
     exposed = []
-    for tool in tools:
+    for tool in copy.deepcopy(tools):
         if tool["name"] == "session_activate":
             continue  # Changes a shared backend default, never a thread-local selection.
         schema = tool["inputSchema"]
@@ -79,12 +80,15 @@ class Router:
         self.allowed = set()
         self.identity_namespace = identity_namespace
 
+    def listen(self, params):
+        return self.upstream.listen(params)
+
     async def handle(self, method, params):
         if method == "server/discover":
             return {
                 "resultType": "complete",
                 "supportedVersions": ["2026-07-28"],
-                "capabilities": {"tools": {}},
+                "capabilities": {"tools": {"listChanged": True}},
                 "instructions": "Call workspace_bind once per conversation. Omit session_id. "
                 "Release before returning a slot.",
             }
@@ -93,9 +97,6 @@ class Router:
         if method == "tools/list":
             page = await self.upstream.request(method, params)
             remote = catalog(page["tools"])
-            if not params.get("cursor"):
-                self.allowed.clear()
-            self.allowed.update(t["name"] for t in remote)
             page["tools"] = remote if params.get("cursor") else LOCAL + remote
             return page
         if method != "tools/call":
@@ -114,8 +115,24 @@ class Router:
             )
 
     async def route(self, name, args, meta):
-        if name not in self.allowed and name not in LOCAL_NAMES:
-            raise RoutingError(f"Unavailable tool: {name}. Refresh the MCP tools list.")
+        if name not in LOCAL_NAMES:
+            # Authorization comes from a fresh complete backend catalog, never
+            # from which pages this caller (or another concurrent caller) read.
+            names = set()
+            page_params = {}
+            seen = set()
+            while True:
+                page = await self.upstream.request("tools/list", page_params)
+                names.update(tool["name"] for tool in catalog(page["tools"]))
+                cursor = page.get("nextCursor")
+                if not cursor:
+                    break
+                if cursor in seen:
+                    raise RoutingError("Backend repeated a tools cursor")
+                seen.add(cursor)
+                page_params = {"cursor": cursor}
+            if name not in names:
+                raise RoutingError(f"Unavailable tool: {name}. Refresh the MCP tools list.")
         if "session_id" in args:
             raise RoutingError("Omit session_id. Use workspace_bind to select a worktree.")
         if name == "session_manage" and args.get("op") == "list":

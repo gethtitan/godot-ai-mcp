@@ -58,7 +58,8 @@ async def main(suite):
     try:
         lab.prepare(lab.a, "MainA", "2D")
         if suite in ("all", "isolation"):
-            install(lab.a, template(lab.http, lab.ws), client="opencode")
+            install(lab.a, template(lab.http, lab.ws, backend_python=lab.backend[0]),
+                    client="opencode")
             clients.append(Client(lab, "opencode"))
         async with asyncio.TaskGroup() as tasks:
             for client in clients:

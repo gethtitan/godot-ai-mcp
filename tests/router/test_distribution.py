@@ -2,11 +2,13 @@ import hashlib
 import json
 import os
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
 import tomllib
 import unittest
+import venv
 import zipfile
 from contextlib import redirect_stdout
 from io import StringIO
@@ -16,7 +18,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugin/addons/godot_ai_router"))
 
 import opencode_config
-from desktop import merge_profile, register
+from desktop import configure, merge_profile, register
 from install import install, template
 from recover import backend_command
 from workspaces import Pool, RoutingError
@@ -37,6 +39,21 @@ class Distribution(unittest.TestCase):
         self.output = StringIO()
         self.enterContext(redirect_stdout(self.output))
 
+    def test_installer_refuses_missing_backend_before_writing_configs(self):
+        (self.root / "project.godot").touch()
+        addons = self.root / "addons"
+        shutil.copytree(ROOT / "plugin/addons/godot_ai_router", addons / "godot_ai_router")
+        blank = self.root.parent / "blank-python"
+        venv.EnvBuilder(with_pip=False).create(blank)
+        python = blank / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        run = subprocess.run([sys.executable, "-B", str(addons / "godot_ai_router/install.py"),
+                              "--client", "all", "--backend-python", str(python)],
+                             capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("Install the MCP 2026-07-28 backend", run.stderr)
+        self.assertFalse(self.cfg.exists())
+        self.assertFalse((self.root / "opencode.json").exists())
+
     def test_harness_filtered_git_environment(self):
         env = dict(os.environ, GIT_CONFIG_COUNT="1")
         env.pop("GIT_CONFIG_KEY_0", None)
@@ -53,6 +70,28 @@ class Distribution(unittest.TestCase):
         self.assertEqual(merge_profile(changed, None), original)
         with self.assertRaises(ValueError):
             merge_profile(b"- id: mcp-godot-ai\n", entry)
+
+    def test_desktop_local_backend_upgrade_and_repeat(self):
+        home = self.root.parent / "isolated-dsh"
+        profile = home / "profiles/desktop/cordis.patch.yml"
+        profile.parent.mkdir(parents=True)
+        original = b"- id: unrelated\n  config: {}\n"
+        profile.write_bytes(merge_profile(original, {
+            "id": "mcp-godot-ai", "config": {"command": "old"}}))
+        configure(home, backend_python=Path(sys.executable))
+        raw = profile.read_bytes()
+        self.assertTrue(raw.startswith(original))
+        line = next(line for line in raw.decode().splitlines() if line.startswith("- insert: "))
+        entry = json.loads(line[len("- insert: "):])[0]["config"]
+        self.assertEqual(entry["args"][3:8], [str(Path(sys.executable).resolve()),
+                                             "-B", "-m", "godot_ai", "attach"])
+        configure(home, backend_python=Path(sys.executable))
+        self.assertEqual(profile.read_bytes(), raw)
+        loaded = subprocess.run([sys.executable, "-B", "-c", "import project_hub"],
+                                cwd=home / "godot-ai-router", capture_output=True, text=True)
+        self.assertEqual(loaded.returncode, 0, loaded.stderr)
+        configure(home, remove=True)
+        self.assertEqual(profile.read_bytes(), original)
 
     def test_desktop_registry(self):
         path = self.root.parent / "projects.json"
@@ -108,13 +147,25 @@ class Distribution(unittest.TestCase):
         server = json.loads(raw)["mcp"]["servers"]["godot-ai"]
         codex = tomllib.loads(self.section)["mcp_servers"]["godot-ai"]
         self.assertEqual(server["command"], [codex["command"], *codex["args"]])
-        self.assertEqual(server["protocol"], "legacy")
+        self.assertEqual(server["protocol"], "2026-07-28")
         self.assertEqual(backend_command(self.root, "opencode:alpha"),
                          backend_command(self.root, "alpha"))
         self.assertEqual(server["timeout"], dict(startup=60000, catalog=60000, execution=450000))
         install(self.root, self.section, client="all")
         self.assertEqual(cfg.read_bytes(), raw)
         self.assertFalse((self.pool.state / "backups").exists())
+
+    def test_local_backend_installs_and_recovers_for_both_clients(self):
+        section = template(8140, 8141, backend_python=Path(sys.executable))
+        install(self.root, section, client="all")
+        for thread in ("alpha", "opencode:alpha"):
+            command = backend_command(self.root, thread)
+            self.assertEqual(command[:6], [str(Path(sys.executable).resolve()), "-B", "-m",
+                                           "godot_ai", "attach", "--port"])
+            self.assertNotIn("uvx", command)
+        before = [p.read_bytes() for p in (self.cfg, self.root / "opencode.json")]
+        install(self.root, section, client="all")
+        self.assertEqual(before, [p.read_bytes() for p in (self.cfg, self.root / "opencode.json")])
 
     def test_opencode_jsonc_migration(self):
         cfg = self.root / ".opencode/opencode.jsonc"
@@ -146,7 +197,8 @@ class Distribution(unittest.TestCase):
                         encoding="utf-8")
         install(self.root, self.section, client="opencode", replace=True)
         self.assertFalse(self.cfg.exists())
-        self.assertEqual(backend_command(self.root, "opencode:alpha")[0], "uvx")
+        self.assertEqual(backend_command(self.root, "opencode:alpha")[0],
+                         str(Path(sys.executable).resolve()))
         _, config = opencode_config.parse(path.read_text(encoding="utf-8"))
         server = config["mcp"]["servers"]["godot-ai"]
         self.assertEqual(server["environment"], old["environment"])

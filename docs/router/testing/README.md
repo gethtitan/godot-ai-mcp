@@ -18,6 +18,15 @@ python -B script/test-enhanced.py
 
 ## 本期验收
 
+### MCP 2026-07-28 动态目录与订阅
+
+运行 `.venv\Scripts\python.exe -B -m pytest tests/integration/test_catalog_subscriptions.py`。
+专项在真实 TCP HTTP 后端、Attach stdio、Router 和 ProjectHub 两个入口验证
+订阅确认、新增、移除、刷新、并发订阅、单方关闭后其他订阅继续与重新订阅。
+使用 SDK 客户端和独立记录型服务，不启动日常游戏工程，也不代表三款桌面客户端验收。
+`tests/router/test_catalog_modern.py` 验证直接调用、仅读一页、并发翻页和移除后的拒绝。
+调用权限从后端当前完整目录判定，不依赖客户端先完成列举；重复游标明确失败。
+
 ### MCP 2026-07-28 最小调用链
 
 在本仓库安装本地源码依赖后，使用同一个虚拟环境运行：

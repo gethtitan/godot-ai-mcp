@@ -181,8 +181,7 @@ class AttachProxyProvider(ProxyProvider):
     async def _get_tool(self, name: str, version: Any = None) -> AttachProxyTool | None:
         # Tool names are unique in the backend's static catalog. Version is a
         # FastMCP provider selector, not the Godot AI package version gate.
-        if not self._attach_tools:
-            await self._list_tools()
+        await self._list_tools()
         return self._attach_tools.get(name)
 
 
@@ -413,7 +412,9 @@ class AttachRecoveryMiddleware(Middleware):
         # tools/call has its stricter handler below. Discovery, resources,
         ## prompts, and initialize are idempotent and may retry once after any
         ## recognized transport failure.
-        if context.method == "tools/call":
+        if context.method in ("tools/call", "subscriptions/listen"):
+            # Listen is a request-scoped stream. A lost stream must be
+            # re-subscribed by its caller; replay would send a second ack.
             return await call_next(context)
         token = _OPERATION_TRACE.set(OperationTrace())
         try:
@@ -584,6 +585,9 @@ def create_attach_proxy(
     # A rejected protocol must fail visibly rather than becoming an empty catalog.
     proxy.provider_error_strategy = "raise"
     proxy.add_provider(AttachProxyProvider(backend_client))
+    from godot_ai.attach.subscriptions import AttachSubscriptions
+
+    proxy.add_middleware(AttachSubscriptions(backend_client, ensure_ready))
     # First-added is outermost, so insert recovery at position zero to catch
     # provider initialization and operation failures.
     proxy.middleware.insert(

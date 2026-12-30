@@ -45,7 +45,7 @@ def ports():
 class Lab:
     def __init__(self):
         from editors import editor_binary
-        from install import template
+        from install import template, validate_backend
 
         if sys.platform != "win32":
             raise RuntimeError("The live lab needs Windows and Godot 4.8")
@@ -53,8 +53,6 @@ class Lab:
         self.version = subprocess.check_output([self.binary, "--version"], text=True).strip()
         if not self.version.startswith("4.8."):
             raise RuntimeError(f"Expected Godot 4.8, got {self.version}")
-        if not shutil.which("uvx"):
-            raise RuntimeError("Put uvx on PATH")
         self.base = Path(tempfile.mkdtemp(prefix="godot-enhanced-")).resolve()
         print("Lab:", self.base, self.version, flush=True)
         self.a = self.base / "Game A"
@@ -62,15 +60,17 @@ class Lab:
         self.registry = self.base / "projects.json"
         self.registry.write_text(json.dumps({"a": str(self.a), "b": str(self.b)}), encoding="utf8")
         self.http, self.ws = ports()
-        cfg = tomllib.loads(template(self.http, self.ws))["mcp_servers"]["godot-ai"]
+        python = ROOT / ".venv/Scripts/python.exe"
+        if not python.is_file():
+            python = Path(sys.executable)
+        validate_backend(python)
+        cfg = tomllib.loads(template(self.http, self.ws, backend_python=python))[
+            "mcp_servers"
+        ]["godot-ai"]
         self.backend = cfg["args"][2:]
-        if os.environ.get("GODOT_AI_TEST_LOCAL_BACKEND") == "1":
-            self.backend = [sys.executable, "-B", "-m", "godot_ai", "attach",
-                            "--port", str(self.http), "--ws-port", str(self.ws),
-                            "--disable-telemetry"]
-            # A backend crash also exercises the plugin's launch/reprobe path.
-            # Keep that path on this source interpreter, not a published uvx build.
-            os.environ["GODOT_AI_VENV_PYTHON"] = sys.executable
+        # A backend crash also exercises the plugin's launch/reprobe path.
+        # Use the same verified interpreter as the client Attach command.
+        os.environ["GODOT_AI_VENV_PYTHON"] = str(python)
         for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
             os.environ.pop(key, None)
         # This runner executes in a dedicated process. Keep the uv package cache shared.

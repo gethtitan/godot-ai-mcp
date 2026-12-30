@@ -21,6 +21,12 @@ class SessionBackend:
         self.root = root
         self.calls = []
 
+    async def request(self, method, params):
+        return {"tools": [
+            {"name": name, "inputSchema": {"properties": {"session_id": {}}}}
+            for name in ("editor_state", "session_manage")
+        ]}
+
     async def call(self, name, args, meta=None):
         self.calls.append((name, args))
         if name == "session_manage":

@@ -10,6 +10,9 @@ reading. Release engineering: [docs/releasing.md](releasing.md).
 - Require explicit workspace rebinding before replacing an offline editor.
   Lost Router write receipts report an unknown outcome with readback guidance
   and never replay the operation after reconnecting.
+- Router and ProjectHub allow authorized tools before listing the catalog.
+  MCP 2026-07-28 subscriptions now propagate dynamic tool additions, removals
+  and refreshes across the backend, Attach and both routing entry points.
 
 - Forward request-scoped long-test progress through Attach and Router; ignore
   late progress after cancellation. Cancelling ends the wait and does not

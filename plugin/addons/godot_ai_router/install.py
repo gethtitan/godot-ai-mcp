@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 from pathlib import Path
@@ -33,19 +34,37 @@ def ports():
     return 8642, 9500
 
 
-def template(http, ws):
+def template(http, ws, backend_python=None):
     if http == ws or not all(1024 <= port <= 65535 for port in (http, ws)):
         raise ValueError("Select two distinct TCP ports in 1024..65535.")
-    cfg = tomllib.loads((HERE.parent / "godot_ai/plugin.cfg").read_text(encoding="utf8"))["plugin"]
+    backend = Path(backend_python or sys.executable).resolve()
+    if not backend.is_file():
+        raise ValueError("Select an installed backend Python with --backend-python.")
     text = (HERE / "config.example.toml").read_text(encoding="utf8")
-    for key, value in (
-        ("--port", http), ("--ws-port", ws), ("--exclude-newer", cfg["dependency_cutoff"]),
-        ("--python", cfg["python_request"]), ("--from", "godot-ai==" + cfg["version"]),
-    ):
-        text, n = re.subn(r'("' + key + r'",\s*")[^"]+"', lambda m: m[1] + str(value) + '"', text)
-        if n != 1:
-            raise ValueError("Invalid config template: " + key)
+    command = ["-B", "addons/godot_ai_router/router.py", str(backend), "-B", "-m",
+               "godot_ai", "attach", "--port", str(http), "--ws-port", str(ws),
+               "--disable-telemetry"]
+    text = re.sub(r'(?ms)^args = \[.*?^\]', lambda _: "args = " + json.dumps(command), text)
     return text
+
+
+def validate_backend(python):
+    """Inspect the selected environment without starting a backend or editor."""
+    try:
+        result = subprocess.run(
+            [str(Path(python).resolve()), "-I", "-B", "-c",
+             "from godot_ai.transport.security import MCP_PROTOCOL_VERSION; "
+             "from godot_ai.middleware.modern_protocol import ModernProtocolOnly; "
+             "print(MCP_PROTOCOL_VERSION.decode())"],
+            capture_output=True, text=True, timeout=30,
+        )
+        if result.returncode == 0 and result.stdout.strip() == "2026-07-28":
+            return
+    except (OSError, subprocess.SubprocessError):
+        pass
+    raise ValueError("Install the MCP 2026-07-28 backend from the candidate source/wheel "
+                     "into a dedicated Python environment, then pass its absolute "
+                     "Python path with --backend-python. PyPI 4.6.2 is unsupported.")
 
 
 def merge(text, section):
@@ -175,14 +194,17 @@ def main():
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--port", type=int)
     parser.add_argument("--ws-port", type=int)
+    parser.add_argument("--backend-python", type=Path, default=Path(sys.executable),
+                        help="Python environment containing the MCP 2026-07-28 backend")
     args = parser.parse_args()
     try:
         if not (ROOT / "project.godot").is_file() or Path(
             git(ROOT, "rev-parse", "--show-toplevel")
         ).resolve() != ROOT:
             raise ValueError("Install both addons into a Godot project at the Git root.")
-        if not shutil.which("uvx") or not shutil.which("python"):
-            raise ValueError("Put python and uvx on PATH.")
+        if not shutil.which("python"):
+            raise ValueError("Put python on PATH.")
+        validate_backend(args.backend_python)
         binary = editor_binary()
         version = subprocess.check_output([binary, "--version"], text=True, timeout=12).strip()
         if not re.match(r"4\.(?:[7-9]|\d{2,})\.", version):
@@ -190,7 +212,7 @@ def main():
         print("Godot:", binary, version)
         http, ws = ports()
         section = template(args.port if args.port is not None else http,
-                           args.ws_port if args.ws_port is not None else ws)
+                           args.ws_port if args.ws_port is not None else ws, args.backend_python)
         install(ROOT, section, args.replace, args.dry_run, args.client)
     except (RoutingError, OSError, ValueError, subprocess.SubprocessError) as exc:
         parser.error(str(exc))

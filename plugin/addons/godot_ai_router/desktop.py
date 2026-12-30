@@ -3,20 +3,22 @@
 import argparse
 import json
 import os
-import shutil
 import sys
 import tempfile
 import tomllib
 from pathlib import Path
 
 from editors import editor_binary
-from install import HERE, ports, template
+from install import HERE, ports, template, validate_backend
 from project_hub import read_projects
 from workspaces import RoutingError, git
 
 START = "# BEGIN godot-ai-router desktop"
 END = "# END godot-ai-router desktop"
-MODULES = ("editors", "project_hub", "router", "session_cache", "transport", "workspaces")
+MODULES = (
+    "editors", "project_hub", "router", "session_cache", "transport", "workspaces",
+    "protocol_trace",
+)
 
 
 def store(path, data, original, backup_dir=None):
@@ -98,7 +100,7 @@ def register(registry, name, root):
     store(registry, data.encode("utf8"), old)
 
 
-def configure(home, remove=False):
+def configure(home, remove=False, backend_python=None):
     profile = home / "profiles/desktop/cordis.patch.yml"
     base = home / "godot-ai-router"
     original = profile.read_bytes() if profile.exists() else b""
@@ -106,10 +108,8 @@ def configure(home, remove=False):
     if not remove:
         if not profile.parent.is_dir():
             raise ValueError("Start DeepSeek Harness Desktop once before installing")
-        uvx = shutil.which("uvx")
-        if not uvx:
-            raise ValueError("Put uvx on PATH")
-        server = tomllib.loads(template(*ports()))["mcp_servers"]["godot-ai"]
+        section = template(*ports(), backend_python=backend_python)
+        server = tomllib.loads(section)["mcp_servers"]["godot-ai"]
         entry = {
             "id": "mcp-godot-ai",
             "name": "@deepseek-ai/dsh-mcp-client",
@@ -122,8 +122,7 @@ def configure(home, remove=False):
                     "-B",
                     str(base / "project_hub.py"),
                     str(base / "projects.json"),
-                    uvx,
-                    *server["args"][3:],
+                    *server["args"][2:],
                 ],
                 "env": {"GODOT_AI_EDITOR": str(editor_binary())},
                 "startupTimeoutMs": 90000,
@@ -145,7 +144,10 @@ def configure(home, remove=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    for name in ("install", "uninstall", "list"):
+    setup = commands.add_parser("install")
+    setup.add_argument("--backend-python", type=Path, default=Path(sys.executable),
+                       help="Python environment containing the MCP 2026-07-28 backend")
+    for name in ("uninstall", "list"):
         commands.add_parser(name)
     add = commands.add_parser("add")
     add.add_argument("name")
@@ -156,7 +158,9 @@ def main():
     registry = home / "godot-ai-router/projects.json"
     try:
         if args.action in ("install", "uninstall"):
-            configure(home, args.action == "uninstall")
+            if args.action == "install":
+                validate_backend(args.backend_python)
+            configure(home, args.action == "uninstall", getattr(args, "backend_python", None))
         elif args.action == "list":
             for name, root in read_projects(registry).items():
                 print(name, root)
