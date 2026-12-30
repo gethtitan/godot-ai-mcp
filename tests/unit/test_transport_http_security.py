@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -18,7 +17,7 @@ from godot_ai.transport.security import BoundedHTTPMiddleware, CapabilityAuthMid
 CAPABILITY = "c" * 32
 
 
-def _scope(*headers: tuple[bytes, bytes], path: str = "/mcp") -> dict:
+def _scope(*headers: tuple[bytes, bytes], path: str = "/fixture") -> dict:
     return {
         "type": "http",
         "method": "POST",
@@ -271,32 +270,6 @@ async def test_concurrency_limit_rejects_instead_of_queueing() -> None:
     assert _error_code(second) == "TRANSPORT_OVERLOADED"
 
 
-@pytest.mark.asyncio
-async def test_session_limit_counts_reservations_and_prunes_terminated() -> None:
-    manager = SimpleNamespace(
-        _server_instances={
-            "dead": SimpleNamespace(is_terminated=True),
-            "live": SimpleNamespace(is_terminated=False),
-        },
-        _session_owners={"dead": object(), "live": object()},
-        session_idle_timeout=0,
-    )
-
-    class Endpoint:
-        session_manager = manager
-
-        async def __call__(self, _scope, _receive, _send) -> None:
-            return None
-
-    app = BoundedHTTPMiddleware(Endpoint(), max_sessions=1, session_idle_seconds=7)
-    response = await _call(app, _scope())
-    assert response[0]["status"] == 503
-    assert _error_code(response) == "MCP_SESSION_LIMIT_REACHED"
-    assert set(manager._server_instances) == {"live"}
-    assert set(manager._session_owners) == {"live"}
-    assert manager.session_idle_timeout == 7
-
-
 def _transport() -> MagicMock:
     transport = MagicMock(spec=asyncio.Transport)
     transport.get_extra_info.side_effect = lambda name, default=None: {
@@ -361,17 +334,12 @@ def test_h11_incomplete_header_deadline_closes_the_socket() -> None:
         loop.close()
 
 
-class _UnsupportedBoundary(BoundedHTTPMiddleware):
-    def _session_manager(self):
-        raise AssertionError("unsupported protocol touched session manager")
-
-
 async def _unexpected_endpoint(_scope, _receive, _send):
     raise AssertionError("unsupported protocol reached endpoint")
 
 
 def _unsupported_scope(*headers):
-    return _scope((b"mcp-protocol-version", b"2026-07-28"), *headers)
+    return _scope((b"mcp-protocol-version", b"2025-11-25"), *headers, path="/mcp")
 
 
 @pytest.mark.parametrize(
@@ -384,8 +352,8 @@ def _unsupported_scope(*headers):
         ],
     ],
 )
-async def test_unsupported_consumes_body_without_session_access(extra):
-    app = _UnsupportedBoundary(_unexpected_endpoint, max_sessions=1)
+async def test_unsupported_consumes_body_before_rejecting(extra):
+    app = BoundedHTTPMiddleware(_unexpected_endpoint)
     chunks = [
         {"type": "http.request", "body": b"one", "more_body": True},
         {"type": "http.request", "body": b"two", "more_body": False},
@@ -394,7 +362,6 @@ async def test_unsupported_consumes_body_without_session_access(extra):
 
     async def receive():
         assert app._active == 1
-        assert app._new_session_reservations == 0
         return chunks.pop(0)
 
     async def send(message):
@@ -403,13 +370,13 @@ async def test_unsupported_consumes_body_without_session_access(extra):
 
     await app(_unsupported_scope(*extra), receive, send)
     assert sent[0]["status"] == 400
-    assert _error_code(sent) == "MCP_PROTOCOL_UNSUPPORTED"
-    assert app._active == app._new_session_reservations == 0
+    assert _error_code(sent) in (-32022, -32020)
+    assert app._active == 0
 
 
 @pytest.mark.parametrize("ending", ["complete", "cancel", "disconnect", "send_failure"])
 async def test_unsupported_admission_and_cleanup(ending):
-    app = _UnsupportedBoundary(_unexpected_endpoint, max_concurrency=1)
+    app = BoundedHTTPMiddleware(_unexpected_endpoint, max_concurrency=1)
     entered, release = asyncio.Event(), asyncio.Event()
     sent = []
 
@@ -458,8 +425,8 @@ async def test_unsupported_admission_and_cleanup(ending):
                     await first
             else:
                 await first
-                assert _error_code(sent) == "MCP_PROTOCOL_UNSUPPORTED"
-        assert app._active == app._new_session_reservations == 0
+                assert _error_code(sent) == -32022
+        assert app._active == 0
     finally:
         release.set()
         if not first.done():
@@ -486,7 +453,7 @@ async def test_unsupported_admission_and_cleanup(ending):
     ],
 )
 async def test_unsupported_preserves_body_limits(headers, chunks, status, code):
-    app = _UnsupportedBoundary(_unexpected_endpoint, max_body_bytes=4)
+    app = BoundedHTTPMiddleware(_unexpected_endpoint, max_body_bytes=4)
     incoming = list(chunks)
     sent = []
 
@@ -500,11 +467,11 @@ async def test_unsupported_preserves_body_limits(headers, chunks, status, code):
     await app(_unsupported_scope(*headers), receive, send)
     assert sent[0]["status"] == status
     assert _error_code(sent) == code
-    assert app._active == app._new_session_reservations == 0
+    assert app._active == 0
 
 
 async def test_unsupported_timeout_releases_admission():
-    app = _UnsupportedBoundary(_unexpected_endpoint, body_timeout_seconds=0.001)
+    app = BoundedHTTPMiddleware(_unexpected_endpoint, body_timeout_seconds=0.001)
     sent = []
 
     async def receive():
@@ -517,11 +484,11 @@ async def test_unsupported_timeout_releases_admission():
     await app(_unsupported_scope(), receive, send)
     assert sent[0]["status"] == 408
     assert _error_code(sent) == "REQUEST_BODY_TIMEOUT"
-    assert app._active == app._new_session_reservations == 0
+    assert app._active == 0
 
 
 async def test_unsupported_unauthorized_body_is_not_consumed():
-    bounded = _UnsupportedBoundary(_unexpected_endpoint)
+    bounded = BoundedHTTPMiddleware(_unexpected_endpoint)
     app = CapabilityAuthMiddleware(bounded, CAPABILITY)
     sent = []
 
@@ -534,4 +501,4 @@ async def test_unsupported_unauthorized_body_is_not_consumed():
     await app(_unsupported_scope(), receive, send)
     assert sent[0]["status"] == 401
     assert _error_code(sent) == "TRANSPORT_AUTH_REQUIRED"
-    assert bounded._active == bounded._new_session_reservations == 0
+    assert bounded._active == 0

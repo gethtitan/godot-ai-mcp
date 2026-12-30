@@ -17,16 +17,9 @@ MAX_HTTP_BODY_BYTES = 4 * 1024 * 1024
 MAX_LEASE_BODY_BYTES = 8 * 1024
 BODY_TIMEOUT_SECONDS = 15.0
 MAX_HTTP_CONCURRENCY = 64
-MAX_MCP_SESSIONS = 32
-MCP_SESSION_IDLE_SECONDS = 30 * 60
 MCP_PROTOCOL_VERSION = b"2026-07-28"
 
 _ERRORS = {
-    "MCP_PROTOCOL_UNSUPPORTED": (
-        HTTPStatus.BAD_REQUEST,
-        "Godot AI requires MCP 2026-07-28. Upgrade the client; legacy handshakes are unsupported.",
-        (),
-    ),
     "TRANSPORT_AUTH_REQUIRED": (
         HTTPStatus.UNAUTHORIZED,
         "A valid Godot AI transport capability is required.",
@@ -42,11 +35,6 @@ _ERRORS = {
     "TRANSPORT_OVERLOADED": (
         HTTPStatus.SERVICE_UNAVAILABLE,
         "Godot AI HTTP concurrency limit reached; retry later.",
-        ((b"retry-after", b"1"),),
-    ),
-    "MCP_SESSION_LIMIT_REACHED": (
-        HTTPStatus.SERVICE_UNAVAILABLE,
-        "Godot AI MCP session limit reached; close or reuse a session.",
         ((b"retry-after", b"1"),),
     ),
     "INVALID_CONTENT_LENGTH": (
@@ -186,64 +174,93 @@ class BoundedHTTPMiddleware(_Wrapper):
         self,
         app: ASGIApp,
         *,
+        mcp_path: str = "/mcp",
         max_concurrency: int = MAX_HTTP_CONCURRENCY,
         max_body_bytes: int = MAX_HTTP_BODY_BYTES,
         max_lease_body_bytes: int = MAX_LEASE_BODY_BYTES,
         body_timeout_seconds: float = BODY_TIMEOUT_SECONDS,
-        max_sessions: int = MAX_MCP_SESSIONS,
-        session_idle_seconds: float = MCP_SESSION_IDLE_SECONDS,
     ) -> None:
         limits = (
             max_concurrency,
             max_body_bytes,
             max_lease_body_bytes,
             body_timeout_seconds,
-            max_sessions,
-            session_idle_seconds,
         )
         if any(value <= 0 for value in limits):
             raise ValueError("HTTP limits must be positive")
         super().__init__(app)
+        self.mcp_path = mcp_path.rstrip("/") or "/"
         self.max_concurrency = int(max_concurrency)
         self.max_body_bytes = int(max_body_bytes)
         self.max_lease_body_bytes = int(max_lease_body_bytes)
         self.body_timeout_seconds = float(body_timeout_seconds)
-        self.max_sessions = int(max_sessions)
-        self.session_idle_seconds = float(session_idle_seconds)
-        self._active = self._new_session_reservations = 0
+        self._active = 0
+        self._active_subscriptions = 0
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        unsupported_protocol = False
-        if scope.get("path") == "/mcp":
-            versions = _headers(scope, b"mcp-protocol-version")
-            # Validate every request before the SDK can select a protocol era.
-            unsupported_protocol = len(versions) != 1 or versions[0] != MCP_PROTOCOL_VERSION
-        if self._active >= self.max_concurrency:
+        subscription = (
+            (str(scope.get("path", "")).rstrip("/") or "/") == self.mcp_path
+            and scope.get("method") == "POST"
+            and _headers(scope, b"mcp-method") == [b"subscriptions/listen"]
+        )
+        active = self._active_subscriptions if subscription else self._active
+        if active >= self.max_concurrency:
             await _reject(send, "TRANSPORT_OVERLOADED")
             return
 
-        # Protocol requests are independent; application leases remain separate.
-        manager = None
-        new_session = False
-
-        self._active += 1
-        self._new_session_reservations += int(new_session)
+        if subscription:
+            self._active_subscriptions += 1
+        else:
+            self._active += 1
         try:
             replay = await self._bounded_body(scope, receive, send)
             if replay is not None:
-                if unsupported_protocol:
-                    # Closing with an unread body can reset TCP before the 400 reaches the client.
-                    await _reject(send, "MCP_PROTOCOL_UNSUPPORTED")
-                else:
-                    await self.app(scope, replay, send)
+                if (str(scope.get("path", "")).rstrip("/") or "/") == self.mcp_path and scope.get(
+                    "method"
+                ) == "POST":
+                    versions = _headers(scope, b"mcp-protocol-version")
+                    if len(versions) != 1 or versions[0] != MCP_PROTOCOL_VERSION:
+                        # Consume the bounded body before closing the TCP connection.
+                        await self._reject_version(send, versions)
+                        return
+                await self.app(scope, replay, send)
         finally:
-            self._active -= 1
-            self._new_session_reservations -= int(new_session)
-            if manager is not None:
-                self._prune_sessions(manager, getattr(manager, "_server_instances", {}))
+            if subscription:
+                self._active_subscriptions -= 1
+            else:
+                self._active -= 1
+
+    @staticmethod
+    async def _reject_version(send: Send, versions: list[bytes]) -> None:
+        ambiguous = len(versions) != 1
+        requested = versions[0].decode("ascii", errors="replace") if not ambiguous else None
+        error = {
+            "code": -32020 if ambiguous else -32022,
+            "message": (
+                "Exactly one MCP-Protocol-Version header is required."
+                if ambiguous
+                else "Godot AI requires MCP 2026-07-28. Upgrade the client; "
+                "legacy handshakes are unsupported."
+            ),
+        }
+        if not ambiguous:
+            error["data"] = {"supported": ["2026-07-28"], "requested": requested}
+        body = json.dumps({"jsonrpc": "2.0", "id": None, "error": error}).encode()
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 400,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode()),
+                    (b"connection", b"close"),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body, "more_body": False})
 
     async def _bounded_body(self, scope: Scope, receive: Receive, send: Send) -> Receive | None:
         limit = (
@@ -263,8 +280,7 @@ class BoundedHTTPMiddleware(_Wrapper):
             normalized_length = raw_length.lstrip("0") or "0"
             limit_text = str(limit)
             if len(normalized_length) > len(limit_text) or (
-                len(normalized_length) == len(limit_text)
-                and normalized_length > limit_text
+                len(normalized_length) == len(limit_text) and normalized_length > limit_text
             ):
                 await _reject(send, "REQUEST_BODY_TOO_LARGE")
                 return None
@@ -296,27 +312,3 @@ class BoundedHTTPMiddleware(_Wrapper):
             return queued.pop() if queued else await receive()
 
         return replay
-
-    def _session_manager(self) -> Any | None:
-        pending, seen = [self.app], set()
-        while pending:
-            current = pending.pop()
-            if current is None or id(current) in seen:
-                continue
-            seen.add(id(current))
-            manager = getattr(current, "session_manager", None)
-            if manager is not None:
-                return manager
-            pending.append(getattr(current, "app", None))
-            for route in getattr(current, "routes", ()):
-                pending.extend((getattr(route, "endpoint", None), getattr(route, "app", None)))
-        return None
-
-    @staticmethod
-    def _prune_sessions(manager: Any, instances: dict[str, Any]) -> None:
-        owners = getattr(manager, "_session_owners", None)
-        for session_id, transport in tuple(instances.items()):
-            if getattr(transport, "is_terminated", False):
-                instances.pop(session_id, None)
-                if isinstance(owners, dict):
-                    owners.pop(session_id, None)

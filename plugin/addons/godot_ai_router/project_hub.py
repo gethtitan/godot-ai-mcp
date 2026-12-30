@@ -67,6 +67,9 @@ class ProjectHub:
             self.routers[root] = Router(pool, self.catalog.upstream, identity_namespace="hub:")
         return self.routers[root]
 
+    def listen(self, params):
+        return self.catalog.listen(params)
+
     async def handle(self, method, params):
         if method != "tools/call":
             response = await self.catalog.handle(method, params)
