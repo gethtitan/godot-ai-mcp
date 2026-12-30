@@ -95,9 +95,12 @@ workspace_release()
 | 绑定超时 | 先查 `workspace_status()`，再查会话列表、项目路径、插件启用状态、端口及启动日志。绑定记录可能已经建立 |
 | 同一路径有多个编辑器 | 核实要保留的编辑器，消除重复后再绑定 |
 | 命令超时或中断 | 核对场景、文件或最近测试结果。Router 不自动重放命令，避免重复写入 |
+| 编辑器异常退出 | 普通工具报告离线，不自动启动替代实例。手动重开原工程，或显式 `workspace_bind(workspace="原工作树")` 启动托管实例，然后核对 PID、分支及场景 |
 | 工作树被重新分配 | 核对任务归属，停止使用旧绑定，按新分配重新绑定 |
 | 代理意外退出 | 优先恢复原线程释放。无法恢复时按下方步骤处理 |
 | 修改 Router 后行为没变 | 已运行的 MCP 进程可能仍加载旧代码。重新连接 MCP 后再验证 |
+
+写入后回执丢失会返回 `TRANSPORT_OUTCOME_UNKNOWN`，并标记 `retryable=false`。先用同一工作树的 `scene_get_hierarchy`、`node_get_properties`、`filesystem_manage(op="read_text")` 或 `test_manage(op="results_get")` 回读。确认实际结果后再决定是否重做。Attach 退出时重新连接 MCP；工作树分配未变时原绑定仍保留，不会改投其他编辑器。
 
 只读查看绑定记录的命令如下。
 

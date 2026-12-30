@@ -155,6 +155,12 @@ class Editor:
         ready_pid = None
         while True:
             session = await self.find()
+            if not session and not auto_start:
+                raise RoutingError(
+                    "The bound editor is offline. Reopen the same project's editor, or call "
+                    "workspace_bind with the same workspace to explicitly start a managed editor. "
+                    "No tool was dispatched."
+                )
             if session and session.get("readiness") in ROUTABLE:
                 if launched and launched.pid != session["editor_pid"]:
                     raise RoutingError(

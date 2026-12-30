@@ -182,7 +182,11 @@ class Router:
                 self.pool.assign(thread, lease)
             session = self.cache.get(lease, editor)
             if session is None:
-                session = await editor.ensure(auto_start=True)
+                # Starting an editor is an explicit lifecycle action. A tool
+                # call must not silently replace an offline external editor.
+                session = await editor.ensure(
+                    auto_start=name in ("workspace_bind", "workspace_restart")
+                )
                 if self.pool.current(target) != lease or self.pool.lookup(thread) != lease:
                     raise RoutingError(
                         "Assignment changed during editor startup. Check workspace_status."
@@ -207,6 +211,22 @@ class Router:
                 response = await self.upstream.call(
                     name, dict(args, session_id=session["session_id"]), meta
                 )
+            except (RoutingError, OSError, TimeoutError):
+                self.cache.discard(target)
+                return result({"error": {
+                    "code": "TRANSPORT_OUTCOME_UNKNOWN",
+                    "message": f"The response to {name!r} was lost; the outcome is unknown.",
+                    "data": {
+                        "retryable": False,
+                        "workspace": target,
+                        "hint": "The call was not replayed. Reconnect MCP if necessary, then "
+                        f"use workspace_bind(workspace={target!r}) for the same target. "
+                        "Read scene_get_hierarchy or node_get_properties to check scene edits; "
+                        "use filesystem_manage(op='read_text') for file writes, or "
+                        "test_manage(op='results_get') for tests. Inspect the result before "
+                        "deciding whether another write is safe.",
+                    },
+                }}, True)
             except (Exception, asyncio.CancelledError):
                 self.cache.discard(target)
                 raise

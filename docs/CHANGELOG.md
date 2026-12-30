@@ -7,6 +7,10 @@ reading. Release engineering: [docs/releasing.md](releasing.md).
 
 ## Unreleased
 
+- Require explicit workspace rebinding before replacing an offline editor.
+  Lost Router write receipts report an unknown outcome with readback guidance
+  and never replay the operation after reconnecting.
+
 - Forward request-scoped long-test progress through Attach and Router; ignore
   late progress after cancellation. Cancelling ends the wait and does not
   claim to undo an editor operation that may already be executing.

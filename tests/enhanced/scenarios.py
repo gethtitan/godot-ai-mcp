@@ -2,6 +2,9 @@
 
 import asyncio
 import json
+import os
+import re
+import signal
 import subprocess
 import uuid
 
@@ -272,14 +275,57 @@ async def recovery(lab, native, codex, hub):
         await asyncio.sleep(0.5)
     else:
         raise AssertionError("Crashed session stayed registered")
+    refused = await codex.call("editor_state", fail=True)
+    check("workspace_bind" in refused and "offline" in refused, refused)
+    check((await codex.call("workspace_status"))["readiness"] == "offline",
+          "A regular tool silently restarted the external editor")
+    rebound = await codex.call("workspace_bind", workspace="main")
+    check(rebound["managed"], "Explicit rebind did not start a managed editor")
     restored = await codex.call("editor_state")
     check(restored["current_scene"] == "res://MainA.tscn", restored)
     after = await native.session(lab.a, "ready")
     check(after["session_id"] != s["session_id"], "Stale session reused")
+    from godot_ai.attach.ensure import probe_backend
+
+    original_backend = await probe_backend(lab.http)
+    backend_log = lab.base / f"LOCALAPPDATA/godot-ai/runtime/backend-{lab.http}.log"
+    backend_pids = re.findall(r"Started server process \[(\d+)\]",
+                              backend_log.read_text(encoding="utf-8", errors="replace"))
+    check(original_backend is not None and backend_pids, "Missing disposable backend identity")
+    os.kill(int(backend_pids[-1]), signal.SIGTERM)
+    # A discovery request can recover the backend, but cannot select an editor.
+    await native.conn.request("server/discover", {})
+    reconnected = await native.session(lab.a, "ready", 60)
+    replacement_backend = await probe_backend(lab.http)
+    check(replacement_backend.instance_id != original_backend.instance_id,
+          "Backend instance did not change")
+    check(reconnected["editor_pid"] == after["editor_pid"]
+          and reconnected["session_id"] == after["session_id"],
+          "Backend recovery changed the editor target")
+    check((await codex.call("editor_state"))["current_scene"] == "res://MainA.tscn",
+          "Backend recovery changed the routed scene")
+    # Kill only the managed editor returned for this disposable project.
+    os.kill(after["editor_pid"], signal.SIGTERM)
+    for _ in range(40):
+        if (await codex.call("workspace_status"))["readiness"] == "offline":
+            break
+        await asyncio.sleep(0.5)
+    else:
+        raise AssertionError("Managed crashed session stayed registered")
+    refused = await codex.call("editor_state", fail=True)
+    check("workspace_bind" in refused, refused)
+    recovered = await codex.call("workspace_bind", workspace="main")
+    after_crash = await native.session(lab.a, "ready")
+    check(recovered["managed"] and after_crash["editor_pid"] != after["editor_pid"], recovered)
+    check(after_crash["session_id"] != after["session_id"], "Managed stale session reused")
+    check((await codex.call("editor_state"))["current_scene"] == "res://MainA.tscn",
+          "Managed crash recovery changed the target")
     fresh = await codex.call("workspace_restart")
-    check(fresh["managed"] and fresh["editor_pid"] != after["editor_pid"], fresh)
-    check(not started(after["editor_pid"]), "Old editor still running")
+    check(fresh["managed"] and fresh["editor_pid"] != after_crash["editor_pid"], fresh)
+    check(not started(after_crash["editor_pid"]), "Old editor still running")
     await codex.call("scene_manage", op="close", params={"path": "res://MainA.tscn"})
     await native.session(lab.a, "no_scene")
     check((await codex.call("workspace_release"))["stopped"], "Empty editor not released")
-    return {"external_preserved": True, "crash_recovered": True, "restart_verified": True}
+    return {"external_preserved": True, "offline_requires_rebind": True,
+            "crash_recovered": True, "backend_recovered": True,
+            "managed_crash_recovered": True, "restart_verified": True}

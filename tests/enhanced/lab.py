@@ -68,6 +68,9 @@ class Lab:
             self.backend = [sys.executable, "-B", "-m", "godot_ai", "attach",
                             "--port", str(self.http), "--ws-port", str(self.ws),
                             "--disable-telemetry"]
+            # A backend crash also exercises the plugin's launch/reprobe path.
+            # Keep that path on this source interpreter, not a published uvx build.
+            os.environ["GODOT_AI_VENV_PYTHON"] = sys.executable
         for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
             os.environ.pop(key, None)
         # This runner executes in a dedicated process. Keep the uv package cache shared.
