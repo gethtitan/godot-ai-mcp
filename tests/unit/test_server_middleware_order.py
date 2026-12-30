@@ -31,9 +31,11 @@ from godot_ai.middleware import (
     StripClientWrapperKwargs,
     TrackMcpSessions,
 )
+from godot_ai.middleware.modern_protocol import ModernProtocolOnly
 from tests.conftest import create_test_server as create_server
 
 EXPECTED_ORDER: tuple[type, ...] = (
+    ModernProtocolOnly,
     PreserveGodotCommandErrorData,
     StripClientWrapperKwargs,
     ParseStringifiedParams,
