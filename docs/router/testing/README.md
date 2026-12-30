@@ -49,6 +49,8 @@ Codex、OpenCode、Harness 桌面客户端的实际版本和启动配置仍需�
 完整五组验收可显式设置 `GODOT_AI_TEST_LOCAL_BACKEND=1`，让所有模拟客户端
 使用当前虚拟环境的源码后端，避免测试已发布的旧版 uvx 包。
 
+长任务专项见[长任务、进度与取消](long-calls.md)。
+
 见[首次验收结果和逐工具覆盖表](phase-1.md)。
 
 - [x] **原生直连对照**（`baseline`）。原生客户端指定准确的 `session_id`，Codex 入口按 `threadId` 绑定。核对同一编辑器的 PID、版本、场景、状态和节点树。两条路径分别创建节点，保存后从双方读取场景树并检查磁盘。

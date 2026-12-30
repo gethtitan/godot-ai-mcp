@@ -11,6 +11,9 @@ reading. Release engineering: [docs/releasing.md](releasing.md).
   MCP 2026-07-28 subscriptions now propagate dynamic tool additions, removals
   and refreshes across the backend, Attach and both routing entry points.
 
+- Forward request-scoped long-test progress through Attach and Router; ignore
+  late progress after cancellation. Cancelling ends the wait and does not
+  claim to undo an editor operation that may already be executing.
 - Reject conflicting or malformed conversation identities before selecting an
   editor, and reserve ProjectHub binding identities so other client routes
   cannot release them. The isolation lab records seven concurrent client

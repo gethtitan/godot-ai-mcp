@@ -33,6 +33,7 @@ class Attach:
         self.ids = itertools.count(1)
         self.pending = {}
         self.subscriptions = {}
+        self.progress_tokens = {}
 
     async def start(self):
         self.proc = await asyncio.create_subprocess_exec(
@@ -67,7 +68,14 @@ class Attach:
                             {"id": msg["id"], "error": {"code": -32601, "message": "Unsupported"}}
                         )
                     elif msg["method"] == "notifications/progress":
-                        emit(msg)
+                        params = msg.get("params", {})
+                        token = params.get("progressToken")
+                        if type(token) is int and token in self.progress_tokens:
+                            future = self.pending.get(token)
+                            if future is not None and not future.done():
+                                emit({**msg, "params": {
+                                    **params, "progressToken": self.progress_tokens[token],
+                                }})
                     continue
                 queue = self.subscriptions.get(msg.get("id"))
                 if queue is not None:
@@ -107,6 +115,10 @@ class Attach:
                 VERSION_KEY: VERSION,
                 CAPABILITIES_KEY: {},
             }
+            progress_token = params["_meta"].get("progressToken")
+            if type(progress_token) in (str, int):
+                self.progress_tokens[key] = progress_token
+                params["_meta"]["progressToken"] = key
             self.send({"id": key, "method": method, "params": params})
             msg = await asyncio.wait_for(future, timeout)
             if "error" in msg:
@@ -122,6 +134,7 @@ class Attach:
             self.send({"method": "notifications/cancelled", "params": {"requestId": key}})
             raise
         finally:
+            self.progress_tokens.pop(key, None)
             del self.pending[key]
 
     async def listen(self, params):
@@ -246,11 +259,17 @@ async def serve(handler):
             )
             continue
         if method == "notifications/cancelled":
-            task = tasks.get(params.get("requestId"))
+            request_id = params.get("requestId")
+            task = tasks.get(request_id) if type(request_id) in (str, int) else None
             if task:
                 task.cancel()
         elif "id" in msg:
             key = msg["id"]
+            if type(key) not in (str, int) or key in tasks:
+                emit({"jsonrpc": "2.0", "id": None, "error": {
+                    "code": -32600, "message": "Invalid or already active request ID",
+                }})
+                continue
             tasks[key] = asyncio.create_task(reply(key, method, params))
     pending = list(tasks.values())
     for task in pending:
