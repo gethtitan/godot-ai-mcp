@@ -77,6 +77,14 @@ func test_add_autoload_nonexistent_file() -> void:
 
 
 func test_add_and_remove_autoload() -> void:
+	var manager := _editor_plugin.get_undo_redo()
+	var history := manager.get_history_undo_redo(EditorUndoRedoManager.GLOBAL_HISTORY)
+	var marker := Resource.new()
+	manager.create_action("Unrelated edit")
+	manager.add_do_property(marker, "resource_name", "edited")
+	manager.add_undo_property(marker, "resource_name", "")
+	manager.commit_action()
+	var previous := history.get_current_action()
 	var result := _handler.add_autoload({
 		"name": TEST_AUTOLOAD_NAME,
 		"path": TEST_AUTOLOAD_PATH,
@@ -86,10 +94,8 @@ func test_add_and_remove_autoload() -> void:
 	assert_eq(result.data.name, TEST_AUTOLOAD_NAME)
 	assert_eq(result.data.singleton, true)
 	assert_eq(result.data.undoable, true)
-	assert_eq(_compile_singleton_reference(), OK, "new singleton must compile without an editor restart")
-	var persisted := ConfigFile.new()
-	assert_eq(persisted.load("res://project.godot"), OK)
-	assert_eq(persisted.get_value("autoload", TEST_AUTOLOAD_NAME), "*" + TEST_AUTOLOAD_PATH)
+	assert_eq(history.get_current_action(), previous + 1)
+	_assert_state("*" + TEST_AUTOLOAD_PATH)
 
 	## Verify it shows up in the list
 	var list_result := _handler.list_autoloads({})
@@ -104,24 +110,55 @@ func test_add_and_remove_autoload() -> void:
 	var remove_result := _handler.remove_autoload({"name": TEST_AUTOLOAD_NAME})
 	assert_has_key(remove_result, "data")
 	assert_eq(remove_result.data.removed, true)
-	assert_false(ProjectSettings.has_setting("autoload/" + TEST_AUTOLOAD_NAME))
-	persisted.clear()
-	assert_eq(persisted.load("res://project.godot"), OK)
-	assert_false(persisted.has_section_key("autoload", TEST_AUTOLOAD_NAME))
-	expect_script_error_containing("Identifier \"%s\" not declared" % TEST_AUTOLOAD_NAME)
-	assert_eq(_compile_singleton_reference(), ERR_PARSE_ERROR, "removed singleton must no longer compile")
-	var history := _editor_plugin.get_undo_redo().get_history_undo_redo(EditorUndoRedoManager.GLOBAL_HISTORY)
+	assert_eq(remove_result.data.undoable, true)
+	assert_eq(history.get_current_action(), previous + 2)
+	_assert_state("")
 	assert_true(history.undo(), "undo removal")
-	assert_eq(_compile_singleton_reference(), OK, "undo removal restores the singleton")
+	assert_eq(marker.resource_name, "edited")
+	_assert_state("*" + TEST_AUTOLOAD_PATH)
 	assert_true(history.undo(), "undo addition")
-	assert_false(ProjectSettings.has_setting("autoload/" + TEST_AUTOLOAD_NAME))
+	assert_eq(marker.resource_name, "edited")
+	assert_eq(history.get_current_action(), previous)
+	_assert_state("")
 	assert_true(history.redo(), "redo addition")
-	assert_eq(_compile_singleton_reference(), OK, "redo addition restores the singleton")
-	for autoload in _handler.list_autoloads({}).data.autoloads:
-		if autoload.name == TEST_AUTOLOAD_NAME:
-			assert_eq(autoload.path, TEST_AUTOLOAD_PATH, "list resolves native undo history UID paths")
+	_assert_state("*" + TEST_AUTOLOAD_PATH)
 	assert_true(history.redo(), "redo removal")
-	assert_false(ProjectSettings.has_setting("autoload/" + TEST_AUTOLOAD_NAME))
+	_assert_state("")
+	assert_eq(marker.resource_name, "edited")
+
+
+func _assert_state(value: String) -> void:
+	var key := "autoload/" + TEST_AUTOLOAD_NAME
+	var persisted := ConfigFile.new()
+	assert_eq(persisted.load("res://project.godot"), OK)
+	if value.is_empty():
+		assert_false(ProjectSettings.has_setting(key))
+		assert_false(persisted.has_section_key("autoload", TEST_AUTOLOAD_NAME))
+	else:
+		assert_eq(ProjectSettings.get_setting(key), value)
+		assert_eq(persisted.get_value("autoload", TEST_AUTOLOAD_NAME, ""), value)
+	if value.begins_with("*"):
+		assert_eq(_compile_singleton_reference(), OK)
+	else:
+		expect_script_error_containing('Identifier "%s" not declared' % TEST_AUTOLOAD_NAME)
+		assert_eq(_compile_singleton_reference(), ERR_PARSE_ERROR)
+
+
+func test_undo_removal_preserves_singleton_uid() -> void:
+	var uid := ResourceUID.path_to_uid(TEST_AUTOLOAD_PATH)
+	assert_true(uid.begins_with("uid://"))
+	_editor_plugin.add_autoload_singleton(TEST_AUTOLOAD_NAME, TEST_AUTOLOAD_PATH)
+	ProjectSettings.set_setting("autoload/" + TEST_AUTOLOAD_NAME, "*" + uid)
+	var removed := _handler.remove_autoload({"name": TEST_AUTOLOAD_NAME})
+	assert_eq(removed.get("data", {}).get("removed"), true)
+	var history := _editor_plugin.get_undo_redo().get_history_undo_redo(EditorUndoRedoManager.GLOBAL_HISTORY)
+	assert_true(history.undo(), "undo UID removal")
+	_assert_state("*" + uid)
+	for entry in _handler.list_autoloads({}).data.autoloads:
+		if entry.name == TEST_AUTOLOAD_NAME:
+			assert_eq(entry.path, TEST_AUTOLOAD_PATH)
+	assert_true(history.redo(), "redo UID removal")
+	_assert_state("")
 
 
 func test_add_autoload_duplicate() -> void:
@@ -157,19 +194,17 @@ func test_non_singleton_autoload_keeps_plain_path() -> void:
 	var result := _handler.add_autoload({"name": TEST_AUTOLOAD_NAME, "path": TEST_AUTOLOAD_PATH, "singleton": false})
 	assert_has_key(result, "data")
 	assert_eq(result.data.singleton, false)
-	assert_eq(ProjectSettings.get_setting("autoload/" + TEST_AUTOLOAD_NAME), TEST_AUTOLOAD_PATH)
-	var persisted := ConfigFile.new()
-	assert_eq(persisted.load("res://project.godot"), OK)
-	assert_eq(persisted.get_value("autoload", TEST_AUTOLOAD_NAME), TEST_AUTOLOAD_PATH)
-	expect_script_error_containing("Identifier \"%s\" not declared" % TEST_AUTOLOAD_NAME)
-	assert_eq(_compile_singleton_reference(), ERR_PARSE_ERROR, "non-singleton must not create a named global")
+	_assert_state(TEST_AUTOLOAD_PATH)
+	var order := ProjectSettings.get_order("autoload/" + TEST_AUTOLOAD_NAME)
 	var removed := _handler.remove_autoload({"name": TEST_AUTOLOAD_NAME})
 	assert_eq(removed.get("data", {}).get("removed"), true)
+	assert_eq(removed.get("data", {}).get("undoable"), true)
 	var history := _editor_plugin.get_undo_redo().get_history_undo_redo(EditorUndoRedoManager.GLOBAL_HISTORY)
 	assert_true(history.undo(), "undo non-singleton removal")
-	assert_eq(ProjectSettings.get_setting("autoload/" + TEST_AUTOLOAD_NAME), TEST_AUTOLOAD_PATH)
+	_assert_state(TEST_AUTOLOAD_PATH)
+	assert_eq(ProjectSettings.get_order("autoload/" + TEST_AUTOLOAD_NAME), order)
 	assert_true(history.redo(), "redo non-singleton removal")
-	assert_false(ProjectSettings.has_setting("autoload/" + TEST_AUTOLOAD_NAME))
+	_assert_state("")
 
 
 func test_add_autoload_rejects_non_node_script() -> void:

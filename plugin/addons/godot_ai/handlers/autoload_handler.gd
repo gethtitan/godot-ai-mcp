@@ -77,7 +77,7 @@ func add_autoload(params: Dictionary) -> Dictionary:
 			"Failed to save project settings while adding autoload '%s': %s (error %d)" % [name, error_string(err), err])
 	if singleton:
 		# Save first so a disk failure cannot leave a registered global or an undo action.
-		# Restore the old setting before the native API records its undo state.
+		# Let the native API register the global with the script languages.
 		ProjectSettings.clear(key)
 		_editor_plugin.add_autoload_singleton(name, path)
 		if not ProjectSettings.has_setting(key):
@@ -87,6 +87,7 @@ func add_autoload(params: Dictionary) -> Dictionary:
 					"Godot refused autoload '%s', and reverting project settings failed: %s (error %d)" % [name, error_string(rollback_err), rollback_err])
 			return ErrorCodes.make(ErrorCodes.INVALID_PARAMS, "Godot refused autoload '%s' at %s" % [name, path])
 		ProjectSettings.set_setting(key, value)
+		_record_change(name, value, ProjectSettings.get_order(key), true)
 
 	return {
 		"data": {
@@ -94,7 +95,7 @@ func add_autoload(params: Dictionary) -> Dictionary:
 			"path": path,
 			"singleton": singleton,
 			"undoable": singleton,
-			"reason": "Uses Godot's autoload undo history" if singleton else "Non-singleton autoload changes are saved to project.godot",
+			"reason": "Uses editor global undo history" if singleton else "Non-singleton autoload changes are saved to project.godot",
 		}
 	}
 
@@ -120,6 +121,7 @@ func remove_autoload(params: Dictionary) -> Dictionary:
 	ProjectSettings.set_setting(key, old_value)
 	ProjectSettings.set_order(key, old_order)
 	_editor_plugin.remove_autoload_singleton(name)
+	_record_change(name, old_value, old_order, false)
 
 	return {
 		"data": {
@@ -128,3 +130,31 @@ func remove_autoload(params: Dictionary) -> Dictionary:
 			"undoable": true,
 		}
 	}
+
+
+## Godot 4.8 EditorPlugin updates the language globals without recording history.
+## The initial change has already succeeded and been saved.
+func _record_change(name: String, value: String, order: int, adding: bool) -> void:
+	var history := _editor_plugin.get_undo_redo()
+	history.create_action("MCP: %s Autoload %s" % ["Add" if adding else "Remove", name])
+	history.add_do_method(self, "_replay_change", name, value, order, adding)
+	history.add_undo_method(self, "_replay_change", name, value, order, not adding)
+	history.commit_action(false)
+
+
+func _replay_change(name: String, value: String, order: int, adding: bool) -> void:
+	var key := "autoload/" + name
+	if adding:
+		if value.begins_with("*"):
+			# The native API requires res:// even for entries stored as UIDs.
+			_editor_plugin.add_autoload_singleton(name, ResourceUID.ensure_path(value.substr(1)))
+			if not ProjectSettings.has_setting(key):
+				push_error("Could not restore autoload '%s' from %s" % [name, value])
+				return
+		ProjectSettings.set_setting(key, value)
+		ProjectSettings.set_order(key, order)
+	else:
+		_editor_plugin.remove_autoload_singleton(name)
+	var err := ProjectSettings.save()
+	if err != OK:
+		push_error("Failed to save autoload '%s': %s (error %d)" % [name, error_string(err), err])
